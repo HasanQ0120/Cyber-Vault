@@ -1,0 +1,399 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Vault Heist</title>
+    <link rel="modulepreload" href="game.js">
+    <style>
+    body {
+      margin: 0;
+      min-height: 100dvh;
+      display: grid;
+      place-items: safe center;
+      background: #07152b;
+      color: #e6f1ff;
+      font-family: ui-monospace, Menlo, Consolas, monospace;
+    }
+    main {
+      --board: min(94vw, max(260px, 100dvh - 300px), 460px);
+      width: min(94vw, 460px);
+      display: grid;
+      justify-items: center;
+      gap: 0.35rem;
+      padding: 0.35rem 0;
+      text-align: center;
+    }
+    header {
+      width: var(--board);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 0.4rem 0.75rem;
+      white-space: nowrap;
+      font-weight: bold;
+    }
+    button {
+      border: 0;
+      border-radius: 6px;
+      background: #7cf7c4;
+      color: #07152b;
+      font: inherit;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.4;
+      cursor: default;
+    }
+    button:focus-visible {
+      outline: 3px solid #ffd166;
+    }
+    .goal {
+      width: var(--board);
+      font-size: 0.7rem;
+    }
+    progress {
+      width: 100%;
+      height: 6px;
+      accent-color: #ffd166;
+    }
+    .tools {
+      display: flex;
+      gap: 0.35rem;
+    }
+    .tools button {
+      background: #17406f;
+      color: #e6f1ff;
+    }
+    #mode {
+      color: #ffd166;
+      font-size: 0.8rem;
+      min-height: 1em;
+    }
+    #board {
+      width: var(--board);
+      box-sizing: border-box;
+      margin: 0;
+      min-inline-size: 0;
+      display: grid;
+      grid-template-columns: repeat(7, 1fr);
+      gap: 3px;
+      padding: 3px;
+      border: 2px solid #3a6ea5;
+      background: #0b1f3d;
+    }
+    /* The glow grows with the gold streak. */
+    #board[data-streak='1'] {
+      border-color: #ffd166;
+      box-shadow: 0 0 6px #ffd166;
+    }
+    #board[data-streak='2'] {
+      border-color: #ffd166;
+      box-shadow: 0 0 12px 1px #ffd166;
+    }
+    #board[data-streak='3'] {
+      border-color: #ffd166;
+      box-shadow: 0 0 18px 3px #ffd166;
+    }
+    #board[data-streak='4'] {
+      border-color: #fff3b0;
+      box-shadow: 0 0 28px 6px #ffd166;
+    }
+    #board button {
+      position: relative;
+      aspect-ratio: 1;
+      overflow: hidden;
+      white-space: nowrap;
+      padding: 0;
+      min-width: 0;
+      border: 1px solid #1f4573;
+      border-radius: 4px;
+      background: #0f2a52;
+      color: #8fd3ff;
+      opacity: 1;
+      font:
+        bold calc(var(--board) / 20) ui-monospace,
+        monospace;
+    }
+    #board button.safe {
+      background: #17406f;
+    }
+    #board button.gold {
+      background: #6b5410;
+      color: #ffe08a;
+    }
+    #board button.laser {
+      background: #6e1423;
+      border-color: #ff4d6d;
+      color: #ffd0d8;
+    }
+    #board button.fever {
+      color: #e0aaff;
+      border-color: #9d4edd;
+    }
+    #board button.clear {
+      color: #7cf7c4;
+    }
+    /* Another thief's footprint, in their trail colour. */
+    #board button.ghost::before {
+      content: '';
+      position: absolute;
+      bottom: 3px;
+      left: 50%;
+      width: 6px;
+      height: 6px;
+      margin-left: -3px;
+      border-radius: 50%;
+      background: var(--trail);
+    }
+    #board button.reachable {
+      border: 2px dashed #7cf7c4;
+      cursor: pointer;
+    }
+    #board button.scannable {
+      border: 2px dashed #ffd166;
+      cursor: crosshair;
+    }
+    #board button.diag-hot::after,
+    #board button.diag-clear::after {
+      content: '✕';
+      position: absolute;
+      top: 0;
+      right: 2px;
+      font-size: 0.6em;
+      color: #7cf7c4;
+    }
+    #board button.diag-hot::after {
+      color: #ff4d6d;
+    }
+    #board button.reveal {
+      background: #2b5f9e;
+    }
+    #board button.reveal-laser {
+      background: #c9184a;
+    }
+    #board button.pulse-hot {
+      animation: pulse-hot 0.7s 2;
+    }
+    #board button.pulse-clear {
+      animation: pulse-clear 0.7s 2;
+    }
+    #board button.here {
+      border: 2px solid #fff;
+      animation: hop 0.2s ease-out;
+    }
+    #board[hidden],
+    #scores[hidden] {
+      display: none;
+    }
+    #scores {
+      width: var(--board);
+      box-sizing: border-box;
+      aspect-ratio: 1;
+      overflow: auto;
+      border: 2px solid #3a6ea5;
+      background: #0b1f3d;
+      font-size: 0.85rem;
+      text-align: left;
+      padding: 0 0.5rem 0.5rem;
+    }
+    #scores h2,
+    #locker h2,
+    #help h2 {
+      font-size: 1rem;
+      text-align: center;
+    }
+    #message {
+      margin: 0;
+      min-height: 2.5em;
+      font-size: 0.8rem;
+    }
+    #market,
+    #actions {
+      display: flex;
+      gap: 0.35rem;
+      justify-content: center;
+      flex-wrap: wrap;
+    }
+    #market button {
+      padding: 0.3rem 0.5rem;
+      font-size: 0.7rem;
+      background: #ffd166;
+    }
+    #actions {
+      min-height: 2.25rem;
+    }
+    #actions button {
+      padding: 0.45rem 0.9rem;
+    }
+    #locker,
+    #help {
+      width: min(88vw, 360px);
+      border: 2px solid #3a6ea5;
+      border-radius: 8px;
+      background: #0b1f3d;
+      color: inherit;
+      text-align: center;
+    }
+    #help ul {
+      text-align: left;
+      font-size: 0.8rem;
+      padding-left: 1.1rem;
+    }
+    #board button.pinned {
+      box-shadow: inset 0 0 0 3px #ffd166;
+    }
+    #pins {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      font-size: 0.7rem;
+      color: #ffd166;
+    }
+    select {
+      font: inherit;
+      font-size: 0.8rem;
+    }
+    #skins {
+      display: grid;
+      gap: 0.35rem;
+      margin-bottom: 0.75rem;
+    }
+    #skins button,
+    #help form button,
+    #locker form button {
+      padding: 0.4rem;
+      border: 2px solid transparent;
+      font-size: 0.8rem;
+    }
+    [data-status='busted'] #message {
+      color: #ff8fa3;
+    }
+    [data-status='escaped'] #message {
+      color: #7cf7c4;
+    }
+    .shake {
+      animation: shake 0.35s;
+    }
+    .flash {
+      animation: flash 0.5s;
+    }
+    @keyframes hop {
+      from {
+        transform: translateY(-20%) scale(1.1);
+      }
+    }
+    @keyframes shake {
+      25% {
+        transform: translateX(-8px);
+        border-color: #ff4d6d;
+      }
+      75% {
+        transform: translateX(8px);
+        border-color: #ff4d6d;
+      }
+    }
+    @keyframes flash {
+      40% {
+        box-shadow: 0 0 24px 6px #ffd166;
+      }
+    }
+    @keyframes pulse-hot {
+      50% {
+        background: #ff4d6d;
+      }
+    }
+    @keyframes pulse-clear {
+      50% {
+        background: #7cf7c4;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .shake,
+      .flash,
+      #board button.here,
+      #board button.pulse-hot,
+      #board button.pulse-clear {
+        animation: none;
+      }
+    }
+    </style>
+  </head>
+  <body>
+    <main id="panel">
+      <div class="goal">
+        <span id="syndicate-label">Syndicate goal</span>
+        <progress
+          id="syndicate"
+          value="0"
+          max="1"
+          aria-labelledby="syndicate-label"
+        ></progress>
+      </div>
+      <header>
+        <span id="floor">Floor 1/3</span>
+        <span id="energy">⚡ 10</span>
+        <span id="loot">$0</span>
+        <span class="tools">
+          <button id="help-open" type="button" aria-label="How to play">
+            ❓
+          </button>
+          <button id="locker-open" type="button" aria-label="Locker and skins">
+            🎒
+          </button>
+          <button
+            id="mute"
+            type="button"
+            aria-label="Sound"
+            aria-pressed="false"
+          >
+            🔇
+          </button>
+        </span>
+      </header>
+      <div id="mode"></div>
+      <fieldset id="board" aria-label="Vault floor"></fieldset>
+      <section id="scores" hidden>
+        <h2 id="scores-title">Top thieves</h2>
+        <ol id="scores-list"></ol>
+        <p id="scores-empty">Nobody has escaped yet.</p>
+        <button id="watch" type="button">▶ Watch #1 run</button>
+      </section>
+      <p id="message" role="status">Loading…</p>
+      <div id="market" role="toolbar" aria-label="Black market"></div>
+      <div id="actions"></div>
+      <ul id="pins" aria-label="Markers left by other thieves"></ul>
+    </main>
+    <dialog id="help" aria-label="How to play">
+      <h2>How to play</h2>
+      <ul>
+        <li>Tap a glowing tile (or use arrow keys). Each step costs 1 move.</li>
+        <li>The number = lasers on the 4 tiles beside you.</li>
+        <li>Scan (S key) checks a tile without stepping on it.</li>
+        <li>
+          💰 in a row builds a streak. A red ✕ means a laser on a diagonal.
+        </li>
+        <li>? is a gamble: double your bag, or lose moves.</li>
+        <li>
+          At the 🚪: cash out, or go deeper for more. Deeper, a laser busts you.
+        </li>
+        <li>Dots, ⚠ and 📌 are other thieves' trails, lasers and markers.</li>
+        <li>One scored heist a day.</li>
+      </ul>
+      <form method="dialog">
+        <button type="submit">Got it</button>
+      </form>
+    </dialog>
+    <dialog id="locker" aria-label="Locker">
+      <h2>Locker</h2>
+      <p id="bank"></p>
+      <div id="skins"></div>
+      <form method="dialog">
+        <button type="submit">Close</button>
+      </form>
+    </dialog>
+    <script src="game.js" type="module"></script>
+  </body>
+</html>

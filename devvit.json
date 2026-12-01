@@ -1,0 +1,43 @@
+{
+  "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
+  "name": "vault-heist-daily",
+  "post": {
+    "entrypoints": {
+      "default": {
+        "entry": "splash.html"
+      },
+      "game": {
+        "entry": "game.html"
+      }
+    }
+  },
+  "server": {},
+  "permissions": {
+    "redis": true,
+    "reddit": {"asUser": ["SUBMIT_COMMENT", "SUBSCRIBE_TO_SUBREDDIT"]}
+  },
+  "scheduler": {
+    "tasks": {
+      "daily-vault": {
+        "endpoint": "/internal/scheduler/daily-vault",
+        "cron": "0 0 * * *"
+      }
+    }
+  },
+  "menu": {
+    "items": [
+      {
+        "label": "[Vault Heist] New Post",
+        "description": "Create a new Vault Heist post.",
+        "location": "subreddit",
+        "endpoint": "/internal/on/menu/new-post"
+      }
+    ]
+  },
+  "triggers": {
+    "onAppInstall": "/internal/on/app/install"
+  },
+  "scripts": {
+    "dev": "npm run watch"
+  }
+}

@@ -1,0 +1,207 @@
+import assert from 'node:assert/strict'
+import {createServer} from 'node:http'
+import type {AddressInfo, Server} from 'node:net'
+import {after, before, beforeEach, test} from 'node:test'
+import {type Context, runWithContext} from '@devvit/web/server'
+import {
+  Endpoint,
+  type LeaderboardRsp,
+  type StatsRsp,
+  type View,
+} from '../shared/api.ts'
+import {clearRedis, installFakeRedis, store} from '../test/fakeRedis.ts'
+import {onReq} from './server.ts'
+
+let server: Server
+let serverURL: string
+let userId: string | undefined
+let date: string | undefined
+
+before(async () => {
+  installFakeRedis()
+  server = createServer(async (req, rsp) => {
+    const context = {userId, username: userId, postData: date && {date}}
+    await runWithContext(context as unknown as Context, () => onReq(req, rsp))
+  })
+  await new Promise<void>(resolve => {
+    server.listen(0, '127.0.0.1', () => resolve())
+  })
+  serverURL = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+})
+
+after(() => void server.close())
+
+beforeEach(() => {
+  clearRedis()
+  userId = 't2_123'
+  date = undefined
+})
+
+function post(endpoint: Endpoint, body: object): Promise<Response> {
+  return fetch(`${serverURL}/${endpoint}`, {
+    method: 'POST',
+    body: JSON.stringify(body),
+  })
+}
+
+test('daily run starts once and never leaks the map', async () => {
+  const first = await (await post(Endpoint.Start, {mode: 'daily'})).text()
+  assert.ok(!first.includes('lasers') && !first.includes('floors'))
+  await post(Endpoint.Move, {mode: 'daily', to: 38})
+  const again = (await (
+    await post(Endpoint.Start, {mode: 'daily'})
+  ).json()) as View
+  assert.equal(again.run?.pos, 38)
+})
+
+test('players share one vault', async () => {
+  await post(Endpoint.Start, {mode: 'daily'})
+  userId = 't2_456'
+  await post(Endpoint.Start, {mode: 'daily'})
+  const floors = [...store]
+    .filter(([key]) => key.startsWith('run:'))
+    .map(([, json]) => JSON.stringify(JSON.parse(json).floors))
+  assert.equal(floors.length, 2)
+  assert.equal(floors[0], floors[1])
+})
+
+test('illegal move is refused', async () => {
+  await post(Endpoint.Start, {mode: 'daily'})
+  const rsp = await post(Endpoint.Move, {mode: 'daily', to: 0})
+  assert.equal(rsp.status, 409)
+})
+
+test('practice only after the daily run ends', async () => {
+  await post(Endpoint.Start, {mode: 'daily'})
+  assert.equal((await post(Endpoint.Start, {mode: 'practice'})).status, 403)
+  for (const [key, json] of store) {
+    if (!key.startsWith('run:')) continue
+    const game = JSON.parse(json)
+    game.run.status = 'busted'
+    store.set(key, JSON.stringify(game))
+  }
+  assert.equal((await post(Endpoint.Start, {mode: 'practice'})).status, 200)
+})
+
+test('logged out cannot play', async () => {
+  userId = undefined
+  assert.equal((await post(Endpoint.Start, {mode: 'daily'})).status, 401)
+  const rsp = await fetch(`${serverURL}/${Endpoint.State}`)
+  const view = (await rsp.json()) as View
+  assert.deepEqual([view.loggedIn, view.run], [false, null])
+})
+
+/** Put the player at an open door, then cash out. */
+async function cashOutAs(user: string, loot: number): Promise<void> {
+  userId = user
+  await post(Endpoint.Start, {mode: 'daily'})
+  for (const [key, json] of store) {
+    if (!key.startsWith('run:') || !key.endsWith(user)) continue
+    const game = JSON.parse(json)
+    Object.assign(game.run, {status: 'door', loot})
+    store.set(key, JSON.stringify(game))
+  }
+  assert.equal((await post(Endpoint.CashOut, {mode: 'daily'})).status, 200)
+}
+
+test('leaderboard ranks escapes by loot', async () => {
+  await cashOutAs('poor', 2000)
+  await cashOutAs('rich', 5500)
+  const rsp = await fetch(`${serverURL}/${Endpoint.Leaderboard}`)
+  const {top} = (await rsp.json()) as LeaderboardRsp
+  assert.deepEqual(
+    top.map(s => [s.name, s.loot, s.seconds]),
+    [
+      ['rich', 5500, 0],
+      ['poor', 2000, 0],
+    ],
+  )
+})
+
+test('an old post accepts no new run', async () => {
+  date = '2000-01-01'
+  assert.equal((await post(Endpoint.Start, {mode: 'daily'})).status, 403)
+})
+
+async function state(user: string): Promise<View> {
+  userId = user
+  const rsp = await fetch(`${serverURL}/${Endpoint.State}`)
+  return (await rsp.json()) as View
+}
+
+test('escaping banks the loot, names a rival and fills the goal', async () => {
+  await cashOutAs('rich', 5500)
+  await cashOutAs('poor', 5000)
+  const poor = await state('poor')
+  assert.equal(poor.profile.bank, 5000)
+  assert.equal(poor.profile.streak, 1)
+  assert.equal(poor.syndicate, 10_500)
+  assert.equal(poor.rival, 'You are #2: just $500 behind u/rich.')
+})
+
+test('cracking the goal pays earlier escapers their bonus once', async () => {
+  await cashOutAs('early', 4000)
+  await cashOutAs('whale', 60_000)
+  assert.equal((await state('early')).profile.bank, 5000)
+  assert.equal((await state('early')).profile.bank, 5000)
+})
+
+test('skins need banked cash', async () => {
+  await cashOutAs('thief', 6000)
+  const buy = (skin: string) => post(Endpoint.Skin, {mode: 'daily', skin})
+  assert.equal((await buy('phantom')).status, 409)
+  assert.equal((await buy('emerald')).status, 200)
+  assert.equal((await buy('emerald')).status, 200) // wearing it again is free
+  const {profile} = await state('thief')
+  assert.deepEqual([profile.bank, profile.trail], [1000, 'emerald'])
+})
+
+test('others see footprints; practice leaves none', async () => {
+  await post(Endpoint.Start, {mode: 'daily'})
+  await post(Endpoint.Move, {mode: 'daily', to: 38})
+  userId = 'other'
+  const rsp = await post(Endpoint.Start, {mode: 'daily'})
+  assert.equal(((await rsp.json()) as View).ghosts.steps[38], 'cyan')
+})
+
+test('champion path is hidden until your own run is over', async () => {
+  await cashOutAs('best', 9000)
+  userId = 'late'
+  await post(Endpoint.Start, {mode: 'daily'})
+  const champion = () => fetch(`${serverURL}/${Endpoint.Champion}`)
+  assert.equal((await champion()).status, 403)
+  userId = 'best'
+  assert.equal((await champion()).status, 200)
+})
+
+test('one marker per escape, on a walked tile, with a preset phrase', async () => {
+  const pin = (tile: number, message: number) =>
+    post(Endpoint.Pin, {tile, message})
+  await post(Endpoint.Start, {mode: 'daily'})
+  assert.equal((await pin(45, 0)).status, 409) // not escaped yet
+  await cashOutAs('winner', 2000)
+  assert.equal((await pin(0, 0)).status, 409) // never walked there
+  assert.equal((await pin(45, 99)).status, 409)
+  assert.equal((await pin(45, 1)).status, 200)
+  assert.equal((await pin(45, 2)).status, 409)
+  userId = 'next'
+  const rsp = await post(Endpoint.Start, {mode: 'daily'})
+  assert.deepEqual(((await rsp.json()) as View).ghosts.pins, [
+    {tile: 45, message: 1, name: 'winner'},
+  ])
+})
+
+test('stats count each player once', async () => {
+  await post(Endpoint.Start, {mode: 'daily'})
+  await post(Endpoint.Start, {mode: 'daily'})
+  await cashOutAs('second', 3000)
+  const rsp = await fetch(`${serverURL}/${Endpoint.Stats}`)
+  assert.deepEqual((await rsp.json()) as StatsRsp, {
+    players: 2,
+    topLoot: 3000,
+  })
+})
+
+test('404', async () => {
+  assert.equal((await fetch(serverURL)).status, 404)
+})

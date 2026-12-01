@@ -1,0 +1,118 @@
+// Pure rules for what outlives a run: bank, skins, streak, heist log.
+import {
+  type Profile,
+  type Run,
+  SKINS,
+  type SkinId,
+  SYNDICATE_BONUS,
+  SYNDICATE_TARGET,
+} from '../shared/api.ts'
+
+const DAY_MS = 24 * 60 * 60 * 1000
+const FIRST_HEIST = '2026-12-01' // Heist #1
+
+export type Stored = Profile & {
+  /** Last UTC day that counts toward the streak. */
+  lastDay: string
+  /** Syndicate bonus owed per day, paid once that day's target is cracked. */
+  due: {[date: string]: number}
+}
+
+export function newProfile(): Stored {
+  return {
+    bank: 0,
+    owned: ['rookie', 'cyan'],
+    avatar: 'rookie',
+    trail: 'cyan',
+    streak: 0,
+    streakShield: false,
+    lastDay: '',
+    due: {},
+  }
+}
+
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS)
+}
+
+/** A daily run ended: bank the loot and move the streak. */
+export function endRun(p: Stored, run: Run, date: string): Stored {
+  const next = {...p, due: {...p.due}}
+  const escaped = run.status === 'escaped'
+  if (escaped) {
+    next.bank += run.loot
+    next.due[date] = Math.round(run.loot * SYNDICATE_BONUS)
+  }
+  // An old run finished after a newer day must not rewrite the streak.
+  if (p.lastDay && daysBetween(p.lastDay, date) <= 0) return next
+  const alive = p.lastDay !== '' && daysBetween(p.lastDay, date) === 1
+  if (escaped) {
+    next.streak = (alive ? p.streak : 0) + 1
+    next.lastDay = date
+    if (next.streak === 7) next.streakShield = true
+  } else if (alive && p.streakShield) {
+    next.streakShield = false
+    next.lastDay = date
+  } else {
+    next.streak = 0
+  }
+  return next
+}
+
+/** Pay bonuses for cracked days; forget days whose totals have expired. */
+export function settle(
+  p: Stored,
+  totals: {[date: string]: number},
+  today: string,
+): Stored {
+  const next = {...p, due: {...p.due}}
+  for (const [date, bonus] of Object.entries(p.due)) {
+    if ((totals[date] ?? 0) >= SYNDICATE_TARGET) {
+      next.bank += bonus
+      delete next.due[date]
+    } else if (daysBetween(date, today) > 6) {
+      delete next.due[date]
+    }
+  }
+  return next
+}
+
+/** What the player sees: a missed day already shows as a broken streak. */
+export function publicProfile(p: Stored, today: string): Profile {
+  const {lastDay, due: _, ...rest} = p
+  const broken = !lastDay || daysBetween(lastDay, today) > 1
+  return {...rest, streak: broken ? 0 : rest.streak}
+}
+
+/** Buy if needed, then wear. Undefined if unknown or unaffordable. */
+export function useSkin(p: Stored, id: SkinId): Stored | undefined {
+  if (!Object.hasOwn(SKINS, id)) return
+  const skin = SKINS[id]
+  const owned = p.owned.includes(id)
+  if (!owned && p.bank < skin.price) return
+  const next = {
+    ...p,
+    bank: owned ? p.bank : p.bank - skin.price,
+    owned: owned ? p.owned : [...p.owned, id],
+  }
+  return skin.kind === 'avatar'
+    ? {...next, avatar: id as Stored['avatar']}
+    : {...next, trail: id as Stored['trail']}
+}
+
+/** Spoiler-free: outcomes in order, never directions. */
+export function heistLog(
+  run: Run,
+  name: string,
+  date: string,
+  streak: number,
+): string {
+  const result =
+    run.status === 'escaped'
+      ? `ESCAPED Floor ${run.floor} ($${run.loot.toLocaleString('en-US')})`
+      : `BUSTED on Floor ${run.floor}`
+  const seconds = Math.round(((run.endedAt ?? 0) - run.startedAt) / 1000)
+  const flame = streak > 1 ? ` 🔥${streak}` : ''
+  const number = daysBetween(FIRST_HEIST, date) + 1
+  return `[Heist #${number}] u/${name}${flame} — ${result} in ${seconds}s\n\n${run.log}`
+}

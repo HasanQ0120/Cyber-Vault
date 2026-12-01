@@ -1,0 +1,2 @@
+# The linter requires LF; stop Git converting to CRLF on Windows.
+* text=auto eol=lf
