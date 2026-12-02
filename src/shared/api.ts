@@ -51,20 +51,12 @@ export type AvatarId = {
 }[SkinId]
 export type TrailId = Exclude<SkinId, AvatarId>
 
-export function diagonals(i: number): number[] {
-  const col = i % SIZE
-  return [-SIZE - 1, -SIZE + 1, SIZE - 1, SIZE + 1]
-    .map(offset => i + offset)
-    .filter(n => n >= 0 && n < SIZE * SIZE && Math.abs((n % SIZE) - col) === 1)
-}
-
 export type Mode = 'daily' | 'practice'
 export type Tile = 'safe' | 'gold' | 'laser'
 /** `door`: vault open, waiting for cash out or go deeper. */
 export type Status = 'active' | 'door' | 'escaped' | 'busted'
 
-/** `diag` (Data Node only): is any diagonal neighbour a hazard? */
-export type Seen = {tile: Tile; near: number; diag?: boolean}
+export type Seen = {tile: Tile; near: number}
 
 /** What a bust left behind. Never includes hazard positions. */
 export type Bust = {distance: number; dropped: number}
@@ -80,7 +72,7 @@ export type Run = {
   scans: number
   shield: boolean
   cellUsed: boolean
-  /** Tiles checked from a distance on this floor; true = laser. */
+  /** Tiles checked from a distance (by a scan or a Data Node pulse); true = hazard. */
   scanned: {[index: number]: boolean}
   /** Data Nodes (gold) are public from the start of a sector. */
   gold: number[]

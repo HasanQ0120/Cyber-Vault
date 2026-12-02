@@ -1,6 +1,5 @@
 import {
   type ChampionRsp,
-  diagonals,
   ENTRANCE,
   Endpoint,
   FLOORS,
@@ -308,8 +307,8 @@ function renderHud(run: Run): void {
   bar.value = syndicate
   const label =
     syndicate >= SYNDICATE_TARGET
-      ? `Network goal reached! +${SYNDICATE_BONUS * 100}% Tech Shards`
-      : `Network: ${syndicate.toLocaleString('en-US')} / ${points(SYNDICATE_TARGET)}`
+      ? `Subreddit Vault cracked! +${SYNDICATE_BONUS * 100}% Tech Shards`
+      : `Subreddit Vault: ${syndicate.toLocaleString('en-US')} / ${points(SYNDICATE_TARGET)}`
   el('syndicate-label').textContent = label
   bar.title = label
 }
@@ -334,8 +333,6 @@ function renderTile(run: Run, i: number): void {
     trail && 'ghost',
     pinned && 'pinned',
     here && 'here',
-    seen?.diag === true && 'diag-hot',
-    seen?.diag === false && 'diag-clear',
     i === run.door && 'gate',
     target && 'scannable',
     reachable && !scanning && 'reachable',
@@ -371,8 +368,6 @@ function renderTile(run: Run, i: number): void {
       pinned && 'marker left here',
       scanned === false && 'scanned safe',
       gold && 'data node',
-      seen?.diag === true && 'hazard on a diagonal',
-      seen?.diag === false && 'diagonals clear',
       seen && seen.tile !== 'laser' && `${seen.near} hazards nearby`,
     ]
       .filter(Boolean)
@@ -416,11 +411,17 @@ function feedback(run: Run, before: Run): void {
   }
   if (gold)
     popup(run.pos, `+${(run.loot - before.loot).toLocaleString('en-US')} PTS`)
-  // Pulse the diagonals the first time a Data Node is stepped on.
-  const diag = run.seen[run.pos]?.diag
-  if (first && diag !== undefined) {
-    for (const i of diagonals(run.pos)) {
-      tiles[i]?.classList.add(diag ? 'pulse-hot' : 'pulse-clear')
+  // A Data Node pulse flashes the four tiles beside it: red hazard, green clear.
+  if (gold) {
+    for (const [i, tile] of tiles.entries()) {
+      const found = run.scanned[i]
+      if (
+        found !== undefined &&
+        adjacent(run.pos, i) &&
+        !(i in before.scanned)
+      ) {
+        tile.classList.add(found ? 'pulse-hot' : 'pulse-clear')
+      }
     }
   }
 }
@@ -453,10 +454,13 @@ function prompt(run: Run): string {
       : 'SIGNAL LOST.'
   }
   if (scanning) return 'SCAN MODE: Tap an amber tile to check safely'
-  if (here?.diag !== undefined) {
-    return here.diag
-      ? 'Data pulse: a hazard sits on a diagonal!'
-      : 'Data pulse: all diagonals are clear.'
+  if (here?.tile === 'gold') {
+    const hazard = tiles.some(
+      (_, i) => adjacent(run.pos, i) && !run.seen[i] && run.scanned[i],
+    )
+    return hazard
+      ? 'Data pulse: hazards beside this node are marked red.'
+      : 'Data pulse: all four tiles beside this node are clear.'
   }
   return 'Tap a glowing tile. Numbers = hazards next to it. A dot = none.'
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import {diagonals, ENTRANCE, type Run} from '../shared/api.ts'
+import {ENTRANCE, type Run} from '../shared/api.ts'
 import {
   buy,
   cashOut,
@@ -39,6 +39,8 @@ test('every sector can be finished without a guess, within 8 energy', () => {
     // Replay it through the real rules: no hazard, no illegal action.
     let run: Run = {...newRun([f, f, f], 0), energy: 8}
     for (const action of route) {
+      // A Data Node pulse may already have marked this tile.
+      if ('scan' in action && action.scan in run.scanned) continue
       const next =
         'move' in action
           ? move(run, [f, f, f], action.move, 1)
@@ -159,17 +161,20 @@ test('a bust records how close it was and what was dropped, without the map', ()
   assert.equal(newRun(floors, 0).bust, undefined)
 })
 
-test('gold reveals whether a diagonal holds a laser', () => {
-  // The only laser, 44, is diagonal to 38 but not to 31.
-  const run = walk(newRun(floors, 0), 38, 31)
-  assert.equal(run.seen[38]?.diag, true)
-  assert.equal(run.seen[31]?.diag, false)
-  assert.equal(run.seen[ENTRANCE]?.diag, undefined)
-})
-
-test('diagonals do not wrap rows', () => {
-  assert.deepEqual(diagonals(7), [1, 15])
-  assert.deepEqual(diagonals(48), [40])
+test('a Data Node scans its four neighbours, free and only once', () => {
+  // Hazard 37 is left of the node at 38; 44 is diagonal and stays unmarked.
+  const f: Floor = {door: 3, lasers: [37, 44], gold: [38]}
+  const run = move(newRun([f, f, f], 0), [f, f, f], 38, 1)
+  assert.ok(run)
+  assert.equal(run.scanned[37], true) // hazard, shown red
+  assert.equal(run.scanned[39], false) // clear
+  assert.equal(run.scanned[31], false)
+  assert.equal(44 in run.scanned, false) // diagonals are not scanned
+  assert.equal(ENTRANCE in run.scanned, false) // already visited
+  assert.equal(run.scans, 2) // no scan spent
+  // Stepping off and back changes nothing.
+  const back = move(move(run, [f, f, f], 45, 1) as Run, [f, f, f], 38, 1)
+  assert.deepEqual(back?.scanned, run.scanned)
 })
 
 test('no floor 4', () => {

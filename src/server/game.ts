@@ -1,6 +1,5 @@
 // Pure game rules. No Reddit or Redis imports so they test directly.
 import {
-  diagonals,
   ENTRANCE,
   FLOORS,
   ITEMS,
@@ -170,10 +169,10 @@ export function makeFloors(): Floor[] {
 }
 
 function see(floor: Floor, i: number, tile: Tile): Seen {
-  const laser = (n: number): boolean => floor.lasers.includes(n)
-  const seen: Seen = {tile, near: neighbours(i).filter(laser).length}
-  if (tile === 'gold') seen.diag = diagonals(i).some(laser)
-  return seen
+  return {
+    tile,
+    near: neighbours(i).filter(n => floor.lasers.includes(n)).length,
+  }
 }
 
 /** Per-floor part of a run, shared by the first floor and every deeper one. */
@@ -244,6 +243,14 @@ export function move(
     path: [...run.path, run.floor * 100 + to],
   }
   next.loot += 500 * run.floor * next.streak
+  // The first Data Node pulse marks its four neighbours: hazard or clear.
+  if (fresh === 'gold') {
+    for (const n of neighbours(to)) {
+      if (!run.seen[n] && n !== floor.door) {
+        next.scanned = {...next.scanned, [n]: floor.lasers.includes(n)}
+      }
+    }
+  }
   // A hazard costs 3 moves in total.
   if (fresh === 'laser' && !blocked) next.energy -= 2
   next.log += blocked ? '🛡' : {safe: '⬛', gold: '💾', laser: '🔥'}[fresh]

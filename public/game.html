@@ -26,7 +26,7 @@
       font-family: var(--font);
     }
     main {
-      --board: min(94vw, max(240px, 100dvh - 290px), 460px);
+      --board: min(94vw, max(240px, 100dvh - 305px), 460px);
       width: var(--board);
       display: grid;
       gap: 0.4rem;
@@ -55,6 +55,12 @@
       height: 1px;
       overflow: hidden;
       clip-path: inset(50%);
+    }
+    .micro {
+      font-size: 0.65rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: #8aa4c8;
     }
     svg {
       display: block;
@@ -181,8 +187,8 @@
       filter: drop-shadow(0 0 3px rgba(251, 191, 36, 0.35));
     }
     #board button.here svg {
-      width: 52%;
-      height: 52%;
+      width: 46%;
+      height: 46%;
     }
 
     /* Visited: flat, with a bright illuminated border. */
@@ -211,8 +217,12 @@
       color: var(--emerald);
     }
     .n0 {
-      color: #5b7090;
-      font-weight: 400;
+      color: #9db8dc;
+      font-size: 2em;
+      line-height: 0.6;
+    }
+    #board button.here .n0 {
+      font-size: 1.5em;
     }
     .n1 {
       color: var(--cyan);
@@ -265,18 +275,6 @@
       margin-left: -3px;
       border-radius: 50%;
       background: var(--trail);
-    }
-    #board button.diag-hot::after,
-    #board button.diag-clear::after {
-      content: '✕';
-      position: absolute;
-      top: 1px;
-      right: 3px;
-      font-size: 0.6em;
-      color: var(--emerald);
-    }
-    #board button.diag-hot::after {
-      color: var(--red);
     }
     #board button.reveal {
       box-shadow:
@@ -363,7 +361,16 @@
       padding: 0.45rem 0.15rem;
       font-size: 0.7rem;
       line-height: 1.15;
-      background: #fcd34d;
+      background: linear-gradient(#fde047, #f59e0b);
+      color: #451a03;
+      box-shadow: 0 0 10px rgba(251, 191, 36, 0.6);
+    }
+    /* Out of reach: muted until you have the PTS (or the slot is taken). */
+    #market button:disabled {
+      background: #17294a;
+      color: #6b7f9e;
+      box-shadow: none;
+      opacity: 1;
     }
     #actions {
       display: flex;
@@ -498,13 +505,13 @@
   <body>
     <div id="flash"></div>
     <main id="panel">
+      <span id="syndicate-label" class="micro">Subreddit Vault</span>
       <progress
         id="syndicate"
         value="0"
         max="1"
         aria-labelledby="syndicate-label"
       ></progress>
-      <span id="syndicate-label" class="sr-only">Network goal</span>
       <header>
         <span id="floor">Sector 1/3</span>
         <span class="tools">
@@ -551,8 +558,8 @@
         </li>
         <li>Scan (S key) checks an amber tile without stepping on it.</li>
         <li>
-          Data Diamonds in a row build a streak. A red ✕ means a hazard on a
-          diagonal.
+          Data Diamonds in a row build a streak. Collecting one scans the 4
+          tiles beside it: red = hazard, green ✓ = clear.
         </li>
         <li>
           No guessing needed: every sector has a route the clues can prove.
