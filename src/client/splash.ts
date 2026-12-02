@@ -1,25 +1,37 @@
 import {requestExpandedMode} from '@devvit/web/client'
-import {Endpoint, type StatsRsp} from '../shared/api.ts'
+import {Endpoint, type LeaderboardRsp, type StatsRsp} from '../shared/api.ts'
 import {api} from './fetch.ts'
 
 const REFRESH_MS = 15_000
+const TOP_ROWS = 3 // the inline card is short
 
 const startBtn = document.getElementById('start-btn') as HTMLButtonElement
 startBtn.addEventListener('click', ev => requestExpandedMode(ev, 'game'))
 
 async function showStats(): Promise<void> {
   const stats = document.getElementById('stats') as HTMLElement
+  const top = document.getElementById('top') as HTMLElement
   try {
-    const {players, topLoot} = await api<StatsRsp>(Endpoint.Stats)
-    const thieves = players === 1 ? 'explorer has' : 'explorers have'
-    const haul = topLoot
+    const [{players, topLoot}, board] = await Promise.all([
+      api<StatsRsp>(Endpoint.Stats),
+      api<LeaderboardRsp>(Endpoint.Leaderboard),
+    ])
+    const who = players === 1 ? 'explorer has' : 'explorers have'
+    const best = topLoot
       ? ` Best: ${topLoot.toLocaleString('en-US')} PTS`
       : ' No extractions yet.'
     stats.textContent = players
-      ? `${players} ${thieves} set out today.${haul}`
+      ? `${players} ${who} set out today.${best}`
       : 'Nobody has set out today. Be the first!'
+    top.replaceChildren(
+      ...board.top.slice(0, TOP_ROWS).map(({name, loot}) => {
+        const row = document.createElement('li')
+        row.textContent = `u/${name}: ${loot.toLocaleString('en-US')} PTS`
+        return row
+      }),
+    )
   } catch (err) {
-    console.error(err) // stats are decoration; the button still works
+    console.error(err) // decoration only; the button still works
   }
 }
 

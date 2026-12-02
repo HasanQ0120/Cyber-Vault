@@ -27,8 +27,8 @@
   "menu": {
     "items": [
       {
-        "label": "[Sector Recovery] New Post",
-        "description": "Create a new Sector Recovery post.",
+        "label": "[Cyber Vault] New Post",
+        "description": "Create a new Cyber Vault: Data Recovery post.",
         "location": "subreddit",
         "endpoint": "/internal/on/menu/new-post"
       }

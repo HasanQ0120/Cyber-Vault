@@ -317,7 +317,7 @@ async function routeDailyPost(): Promise<TriggerResponse> {
 async function submitVaultPost(): ReturnType<typeof reddit.submitCustomPost> {
   const date = today()
   const post = await reddit.submitCustomPost({
-    title: `Sector Recovery ${date}: recover today’s data`,
+    title: `Cyber Vault: Data Recovery ${date}`,
     postData: {date},
   })
   await dbSetDailyPost(post.id)

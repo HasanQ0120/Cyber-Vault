@@ -147,13 +147,13 @@ test('cracking the goal pays earlier escapers their bonus once', async () => {
 })
 
 test('gear needs Tech Shards', async () => {
-  await cashOutAs('buyer', 10_000)
+  await cashOutAs('buyer', 10_000) // 1,200 shards
   const buy = (skin: string) => post(Endpoint.Skin, {mode: 'daily', skin})
-  assert.equal((await buy('phantom')).status, 409)
+  assert.equal((await buy('cipher')).status, 409)
   assert.equal((await buy('emerald')).status, 200)
   assert.equal((await buy('emerald')).status, 200) // wearing it again is free
   const {profile} = await state('buyer')
-  assert.deepEqual([profile.shards, profile.trail], [200, 'emerald'])
+  assert.deepEqual([profile.shards, profile.trail], [700, 'emerald'])
 })
 
 test('others see footprints; practice leaves none', async () => {

@@ -19,21 +19,31 @@ export type Pin = {tile: number; name: string; message: number}
 
 /** Field tools: paid from the current run's loot. */
 export const ITEMS = {
-  scan: {label: '🔍 Extra Scan', price: 500},
-  cell: {label: '🔋 Energy Cell +3', price: 1000},
-  shield: {label: '🛡 EMP shield', price: 1500},
+  scan: {label: 'Scan', price: 500},
+  cell: {label: '+3 Energy', price: 1000},
+  shield: {label: 'EMP Shield', price: 1500},
 } as const
 export type Item = keyof typeof ITEMS
 
 /** Cosmetics only: paid with Tech Shards. */
 export const SKINS = {
-  rookie: {kind: 'avatar', label: 'Rookie Ranger', price: 0, look: '🧑‍🚀'},
-  phantom: {kind: 'avatar', label: 'Neon Scout', price: 2000, look: '🤖'},
-  cipher: {kind: 'avatar', label: 'Cyber Architect', price: 6000, look: '🧑‍💻'},
-  obsidian: {kind: 'avatar', label: 'Quantum Ghost', price: 15_000, look: '👻'},
+  rookie: {kind: 'avatar', label: 'Rookie Ranger', price: 0, look: '#38bdf8'},
+  phantom: {kind: 'avatar', label: 'Neon Scout', price: 1000, look: '#f0abfc'},
+  cipher: {
+    kind: 'avatar',
+    label: 'Cyber Architect',
+    price: 3000,
+    look: '#fbbf24',
+  },
+  obsidian: {
+    kind: 'avatar',
+    label: 'Quantum Ghost',
+    price: 7500,
+    look: '#a78bfa',
+  },
   cyan: {kind: 'trail', label: 'Cyan', price: 0, look: '#4cc9f0'},
-  emerald: {kind: 'trail', label: 'Emerald', price: 1000, look: '#2dd881'},
-  gold: {kind: 'trail', label: 'Solar Gold', price: 4000, look: '#ffd166'},
+  emerald: {kind: 'trail', label: 'Emerald', price: 500, look: '#2dd881'},
+  gold: {kind: 'trail', label: 'Solar Gold', price: 1500, look: '#ffd166'},
 } as const
 export type SkinId = keyof typeof SKINS
 export type AvatarId = {
@@ -56,8 +66,8 @@ export type Status = 'active' | 'door' | 'escaped' | 'busted'
 /** `diag` (Data Node only): is any diagonal neighbour a hazard? */
 export type Seen = {tile: Tile; near: number; diag?: boolean}
 
-/** What a bust left behind. The floor's lasers are shown only afterwards. */
-export type Bust = {distance: number; dropped: number; lasers: number[]}
+/** What a bust left behind. Never includes hazard positions. */
+export type Bust = {distance: number; dropped: number}
 
 /** Everything the player is allowed to know about their run. */
 export type Run = {

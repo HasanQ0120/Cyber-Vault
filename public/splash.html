@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Sector Recovery</title>
+    <title>Cyber Vault: Data Recovery</title>
     <style>
     body {
       margin: 0;
@@ -23,6 +23,12 @@
       justify-items: center;
       padding: 1rem;
     }
+    #top {
+      margin: 0;
+      padding: 0 0 0 1.4rem;
+      font-size: 0.8rem;
+      text-align: left;
+    }
     h1,
     p {
       margin: 0;
@@ -41,9 +47,10 @@
   </head>
   <body>
     <main>
-      <h1>🛰️ Sector Recovery</h1>
-      <p>Recover the data. Three sectors. Every day.</p>
+      <h1>🛰️ Cyber Vault</h1>
+      <p>Data Recovery: three sectors, every day.</p>
       <p id="stats" role="status"></p>
+      <ol id="top" aria-label="Top explorers today"></ol>
       <button id="start-btn" type="button">Start expedition</button>
     </main>
     <script src="splash.js" type="module"></script>

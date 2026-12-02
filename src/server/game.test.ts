@@ -153,9 +153,9 @@ test('shield absorbs one laser, even a lethal one', () => {
   assert.equal(run.shield, false)
 })
 
-test('a bust records how close it was and what was dropped', () => {
+test('a bust records how close it was and what was dropped, without the map', () => {
   const run = walk({...newRun(floors, 0), floor: 2, loot: 900}, 44)
-  assert.deepEqual(run.bust, {distance: 7, dropped: 900, lasers: [44]})
+  assert.deepEqual(run.bust, {distance: 7, dropped: 900}) // no hazard map
   assert.equal(newRun(floors, 0).bust, undefined)
 })
 

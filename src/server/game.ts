@@ -18,7 +18,7 @@ export type Floor = {
   gold: number[]
 }
 
-const LASERS = [9, 11, 13]
+const LASERS = [6, 9, 12]
 const GOLD = 6
 const START_ENERGY = 10
 const DOOR_BONUS_ENERGY = 8
@@ -212,7 +212,7 @@ function bust(run: Run, floor: Floor, now: number, dropped: number): Run {
     loot: 0,
     energy: 0,
     endedAt: now,
-    bust: {distance, dropped, lasers: floor.lasers},
+    bust: {distance, dropped},
   }
 }
 
