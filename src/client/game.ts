@@ -6,7 +6,6 @@ import {
   FLOORS,
   ITEMS,
   type Item,
-  type JoinRsp,
   type LeaderboardRsp,
   type Mode,
   PIN_MESSAGES,
@@ -30,7 +29,7 @@ const message = el('message')
 const market = el('market')
 const actions = el('actions')
 const scores = el('scores')
-const locker = el<HTMLDialogElement>('locker')
+const gearShop = el<HTMLDialogElement>('gear')
 
 const BUST_REVEAL_MS = 2000
 const REPLAY_MS = 4000
@@ -40,7 +39,6 @@ let mode: Mode = 'daily'
 let busy = false
 let scanning = false
 let pinning = false
-let joined = false
 let pinMessage = 0
 /** Bumped to cancel a running reveal or replay. */
 let animation = 0
@@ -53,7 +51,8 @@ const tiles = Array.from({length: SIZE * SIZE}, (_, i) => {
   return tile
 })
 
-const money = (n: number): string => `$${n.toLocaleString('en-US')}`
+const points = (n: number): string => `${n.toLocaleString('en-US')} PTS`
+const shards = (n: number): string => `${n.toLocaleString('en-US')} ⚡`
 
 function adjacent(a: number, b: number): boolean {
   const rows = Math.abs(Math.floor(a / SIZE) - Math.floor(b / SIZE))
@@ -144,7 +143,7 @@ async function toggleScores(): Promise<void> {
   }
   try {
     const {date, top} = await api<LeaderboardRsp>(Endpoint.Leaderboard)
-    el('scores-title').textContent = `Top thieves ${date}`
+    el('scores-title').textContent = `Top explorers ${date}`
     el('scores-list').replaceChildren(
       ...top.map(score => {
         const row = document.createElement('li')
@@ -154,7 +153,7 @@ async function toggleScores(): Promise<void> {
         const flame = score.streak > 1 ? ` 🔥${score.streak}` : ''
         row.append(
           badge,
-          `u/${score.name}${flame}: ${money(score.loot)} in ${score.seconds}s`,
+          `u/${score.name}${flame}: ${points(score.loot)} in ${score.seconds}s`,
         )
         return row
       }),
@@ -195,7 +194,7 @@ async function replayChampion(): Promise<void> {
           tile.className = ''
           tile.textContent = ''
         }
-        message.textContent = `u/${name}’s run: floor ${floor}`
+        message.textContent = `u/${name}’s run: Sector ${floor}`
       }
       for (const tile of tiles) tile.classList.remove('here')
       const tile = tiles[spot % 100]
@@ -216,18 +215,6 @@ async function share(btn: HTMLButtonElement): Promise<void> {
     await api<ShareRsp>(Endpoint.Share, {})
     btn.textContent = 'Posted ✓'
     if (view) view.shared = true
-  } catch (err) {
-    btn.disabled = false
-    showError(err)
-  }
-}
-
-async function join(btn: HTMLButtonElement): Promise<void> {
-  btn.disabled = true
-  try {
-    await api<JoinRsp>(Endpoint.Join, {})
-    joined = true
-    btn.textContent = 'Joined ✓'
   } catch (err) {
     btn.disabled = false
     showError(err)
@@ -257,10 +244,10 @@ function renderPins(): void {
   )
 }
 
-function renderLocker(): void {
+function renderGear(): void {
   if (!view) return
   const {profile} = view
-  el('bank').textContent = `Banked: ${money(profile.bank)}`
+  el('shards').textContent = `Tech Shards: ${shards(profile.shards)}`
   el('skins').replaceChildren(
     ...(Object.keys(SKINS) as SkinId[]).map(id => {
       const skin = SKINS[id]
@@ -271,12 +258,12 @@ function renderLocker(): void {
         ? 'wearing'
         : owned
           ? 'wear'
-          : `buy ${money(skin.price)}`
+          : `buy ${shards(skin.price)}`
       const btn = button(`${look} ${skin.label}: ${state}`, () => {
-        void send(Endpoint.Skin, {mode, skin: id}).then(renderLocker)
+        void send(Endpoint.Skin, {mode, skin: id}).then(renderGear)
       })
       if (skin.kind === 'trail') btn.style.borderColor = skin.look
-      btn.disabled = worn || (!owned && profile.bank < skin.price)
+      btn.disabled = worn || (!owned && profile.shards < skin.price)
       return btn
     }),
   )
@@ -285,9 +272,9 @@ function renderLocker(): void {
 function renderHud(run: Run): void {
   if (!view) return
   const {syndicate, profile} = view
-  el('floor').textContent = `Floor ${run.floor}/${FLOORS}`
+  el('floor').textContent = `Sector ${run.floor}/${FLOORS}`
   el('energy').textContent = `⚡ ${run.energy}${run.shield ? ' 🛡' : ''}`
-  el('loot').textContent = money(run.loot)
+  el('loot').textContent = points(run.loot)
   const flame = profile.streak ? `🔥${profile.streak} ` : ''
   const shield = profile.streakShield ? '(streak shield) ' : ''
   el('mode').textContent =
@@ -297,8 +284,8 @@ function renderHud(run: Run): void {
   bar.value = syndicate
   el('syndicate-label').textContent =
     syndicate >= SYNDICATE_TARGET
-      ? `Syndicate goal cracked! +${SYNDICATE_BONUS * 100}% bank bonus`
-      : `Syndicate: ${money(syndicate)} / ${money(SYNDICATE_TARGET)}`
+      ? `Network goal reached! +${SYNDICATE_BONUS * 100}% Tech Shards`
+      : `Network: ${syndicate.toLocaleString('en-US')} / ${points(SYNDICATE_TARGET)}`
 }
 
 function renderTile(run: Run, i: number): void {
@@ -310,15 +297,13 @@ function renderTile(run: Run, i: number): void {
   const reachable = run.status === 'active' && adjacent(run.pos, i)
   const scanned = seen ? undefined : run.scanned[i]
   const gold = !seen && run.gold.includes(i)
-  const fever = !seen && run.fever === i
   const scorched = !seen && ghosts.scorched.includes(i)
   const trail = seen ? undefined : ghosts.steps[i]
   const pinned = ghosts.pins.some(pin => pin.tile === i)
   tile.className = [
     seen?.tile,
-    (scanned === true || scorched) && 'laser',
+    (scanned === true || scorched) && 'hazard',
     scanned === false && !scorched && 'clear',
-    fever && 'fever',
     trail && 'ghost',
     pinned && 'pinned',
     here && 'here',
@@ -330,12 +315,11 @@ function renderTile(run: Run, i: number): void {
     .join(' ')
   tile.style.setProperty('--trail', trail ? SKINS[trail].look : 'transparent')
 
-  let text = gold ? '💰' : fever ? '?' : scanned === false ? '✓' : ''
+  let text = gold ? '💾' : scanned === false ? '✓' : ''
   if (scorched) text = '⚠'
   if (scanned) text = '🔥'
   if (seen) text = seen.tile === 'laser' ? '🔥' : `${seen.near}`
-  if (seen?.tile === 'fever') text = seen.won ? '2×' : '−2'
-  if (i === run.door) text = '🚪'
+  if (i === run.door) text = '🌀'
   if (here) {
     const near = seen?.tile === 'laser' ? '' : (seen?.near ?? '')
     text = `${SKINS[profile.avatar].look}${near}`
@@ -345,18 +329,17 @@ function renderTile(run: Run, i: number): void {
     'aria-label',
     [
       `row ${Math.floor(i / SIZE) + 1} column ${(i % SIZE) + 1}`,
-      i === run.door && 'vault door',
+      i === run.door && 'exit portal',
       here && 'you are here',
-      (seen?.tile === 'laser' || scanned === true) && 'laser',
-      scorched && 'another thief hit a laser here',
-      trail && 'another thief walked here',
+      (seen?.tile === 'laser' || scanned === true) && 'hazard',
+      scorched && 'another explorer hit a hazard here',
+      trail && 'another explorer walked here',
       pinned && 'marker left here',
       scanned === false && 'scanned safe',
-      gold && 'gold',
-      fever && 'mystery tile',
-      seen?.diag === true && 'laser on a diagonal',
+      gold && 'data node',
+      seen?.diag === true && 'hazard on a diagonal',
       seen?.diag === false && 'diagonals clear',
-      seen && seen.tile !== 'laser' && `${seen.near} lasers nearby`,
+      seen && seen.tile !== 'laser' && `${seen.near} hazards nearby`,
     ]
       .filter(Boolean)
       .join(', '),
@@ -372,13 +355,12 @@ function feedback(run: Run, before: Run): void {
   const first = !before.seen[run.pos]
   const hit = first && run.seen[run.pos]?.tile === 'laser'
   const gold = first && run.seen[run.pos]?.tile === 'gold'
-  const won = first && run.seen[run.pos]?.won
   if (hit || run.status === 'busted') sound.laser()
-  else if (gold || won) sound.gold(gold ? run.streak : 4)
+  else if (gold) sound.gold(run.streak)
   else sound.pop()
-  if (hit || gold || won || run.status === 'busted') {
+  if (hit || gold || run.status === 'busted') {
     void board.offsetWidth // restart the animation
-    board.classList.add(gold || won ? 'flash' : 'shake')
+    board.classList.add(gold ? 'flash' : 'shake')
   }
   // Pulse the diagonals the first time a gold tile is stepped on.
   const diag = run.seen[run.pos]?.diag
@@ -405,29 +387,24 @@ function revealBust(lasers: number[]): void {
 function prompt(run: Run): string {
   const here = run.seen[run.pos]
   if (run.status === 'door') {
-    return `Vault open! +8 moves. Carrying ${money(run.loot)}.`
+    return `Portal reached! +8 energy. Unextracted: ${points(run.loot)}.`
   }
   if (run.status === 'escaped') {
-    return `ESCAPED floor ${run.floor} with ${money(run.loot)}! ${view?.rival ?? ''}`
+    return `DATA EXTRACTED from Sector ${run.floor}: ${points(run.loot)}! ${view?.rival ?? ''}`
   }
   if (run.status === 'busted') {
     const steps = run.bust?.distance === 1 ? 'step' : 'steps'
     return run.bust
-      ? `BUSTED: ${run.bust.distance} ${steps} from the ${money(2000 * run.floor)} vault door. Dropped ${money(run.bust.dropped)}.`
-      : 'BUSTED! You leave with $0.'
+      ? `SIGNAL LOST ${run.bust.distance} ${steps} from the portal (+${points(2000 * run.floor)}). Unextracted data lost: ${points(run.bust.dropped)}.`
+      : 'SIGNAL LOST.'
   }
   if (scanning) return 'Pick a tile next to you to scan it.'
-  if (here?.tile === 'fever') {
-    return here.won
-      ? '2× VAULT FEVER! Bag doubled.'
-      : 'Fever bit back: −2 moves.'
-  }
   if (here?.diag !== undefined) {
     return here.diag
-      ? 'Gold pulse: a laser sits on a diagonal!'
-      : 'Gold pulse: all diagonals are clear.'
+      ? 'Data pulse: a hazard sits on a diagonal!'
+      : 'Data pulse: all diagonals are clear.'
   }
-  return 'Tap a glowing tile. Numbers = lasers next to it.'
+  return 'Tap a glowing tile. Numbers = hazards next to it.'
 }
 
 function renderButtons(run: Run): void {
@@ -442,7 +419,7 @@ function renderButtons(run: Run): void {
     actions.append(scanBtn)
     for (const item of Object.keys(ITEMS) as Item[]) {
       const {label, price} = ITEMS[item]
-      const btn = button(`${label} ${money(price)}`, () => {
+      const btn = button(`${label}: ${points(price)}`, () => {
         void send(Endpoint.Buy, {mode, item})
       })
       btn.disabled =
@@ -453,12 +430,12 @@ function renderButtons(run: Run): void {
     }
   } else if (run.status === 'door') {
     actions.append(
-      button('Cash out', () => void send(Endpoint.CashOut, {mode})),
+      button('Extract Data Safely', () => void send(Endpoint.CashOut, {mode})),
     )
     if (run.floor < FLOORS) {
       actions.append(
         button(
-          `Go to floor ${run.floor + 1} (a laser = BUSTED)`,
+          `Advance to Sector ${run.floor + 1} (a hazard ends the run)`,
           () => void send(Endpoint.Deeper, {mode}),
         ),
       )
@@ -475,21 +452,16 @@ function renderButtons(run: Run): void {
         }),
       )
     }
-    const joinBtn = button(joined ? 'Joined ✓' : '➕ Join subreddit', () => {
-      void join(joinBtn)
-    })
-    joinBtn.disabled = joined
-    actions.append(joinBtn)
     if (mode === 'daily') {
       const post = button(
-        view?.shared ? 'Posted ✓' : '💬 Post heist log',
+        view?.shared ? 'Posted ✓' : '💬 Post expedition log',
         () => void share(post),
       )
       post.disabled = !!view?.shared
       actions.append(post)
     }
     actions.append(
-      button('Practice heist', () => start('practice')),
+      button('Practice run', () => start('practice')),
       button('🏆 Leaderboard', () => void toggleScores()),
     )
   }
@@ -536,9 +508,9 @@ el('mute').addEventListener('click', () => {
   el('mute').textContent = on ? '🔊' : '🔇'
   el('mute').setAttribute('aria-pressed', `${on}`)
 })
-el('locker-open').addEventListener('click', () => {
-  renderLocker()
-  locker.showModal()
+el('gear-open').addEventListener('click', () => {
+  renderGear()
+  gearShop.showModal()
 })
 el('help-open').addEventListener('click', () => {
   el<HTMLDialogElement>('help').showModal()
@@ -554,7 +526,7 @@ async function init(): Promise<void> {
     } else if (view.run) {
       render(undefined)
     } else if (!view.open) {
-      message.textContent = 'This vault is closed. Play today’s post!'
+      message.textContent = 'This expedition is closed. Play today’s post!'
       actions.replaceChildren(
         button('🏆 Leaderboard', () => void toggleScores()),
       )

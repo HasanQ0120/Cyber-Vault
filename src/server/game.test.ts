@@ -11,10 +11,11 @@ import {
   neighbours,
   newRun,
   scan,
+  solve,
 } from './game.ts'
 
 // Straight corridor: 45 38 31 24 17 10 3. Laser at 44, gold at 38 and 31.
-const floor: Floor = {door: 3, lasers: [44], gold: [38, 31], fever: 46}
+const floor: Floor = {door: 3, lasers: [44], gold: [38, 31]}
 const floors = [floor, floor, floor]
 
 function walk(run: Run, ...steps: number[]): Run {
@@ -26,25 +27,32 @@ function walk(run: Run, ...steps: number[]): Run {
   return run
 }
 
-test('every floor has a safe path of 8 steps or fewer', () => {
-  for (let n = 0; n < 3000; n++) {
-    const f = makeFloor(1 + (n % 3))
+test('every sector can be finished without a guess, within 8 energy', () => {
+  for (let n = 0; n < 900; n++) {
+    const number = 1 + (n % 3)
+    const f = makeFloor(number)
     assert.ok(!f.lasers.includes(ENTRANCE) && !f.lasers.includes(f.door))
     assert.equal(new Set(f.lasers).size, f.lasers.length)
-    assert.ok(!f.lasers.includes(f.fever) && !f.gold.includes(f.fever))
-    let frontier = [ENTRANCE]
-    const reached = new Set(frontier)
-    let steps = 0
-    while (!reached.has(f.door) && frontier.length) {
-      frontier = frontier
-        .flatMap(neighbours)
-        // The mystery tile is optional: the safe path avoids it too.
-        .filter(i => !reached.has(i) && !f.lasers.includes(i) && i !== f.fever)
-      for (const i of frontier) reached.add(i)
-      steps++
+    assert.ok(!f.gold.some(node => f.lasers.includes(node)))
+    const route = solve(f)
+    assert.ok(route)
+    // Replay it through the real rules: no hazard, no illegal action.
+    let run: Run = {...newRun([f, f, f], 0), energy: 8}
+    for (const action of route) {
+      const next =
+        'move' in action
+          ? move(run, [f, f, f], action.move, 1)
+          : scan(run, [f, f, f], action.scan)
+      assert.ok(next, JSON.stringify(action))
+      run = next
     }
-    assert.ok(reached.has(f.door) && steps <= 8)
+    assert.equal(run.status, 'door')
+    assert.ok(!run.log.includes('🔥'))
   }
+})
+
+test('the solver refuses a sector that is walled in', () => {
+  assert.equal(solve({door: 3, lasers: [38, 44, 46], gold: []}), undefined)
 })
 
 test('neighbours do not wrap rows', () => {
@@ -143,18 +151,6 @@ test('shield absorbs one laser, even a lethal one', () => {
   assert.equal(run.status, 'active')
   assert.equal(run.energy, 9)
   assert.equal(run.shield, false)
-})
-
-test('fever doubles the bag or drains moves, once', () => {
-  const start = {...newRun(floors, 0), loot: 700}
-  const won = move(start, floors, 46, 1, () => 0)
-  assert.equal(won?.loot, 1400)
-  assert.equal(won?.seen[46]?.won, true)
-  const lost = move(start, floors, 46, 1, () => 0.9)
-  assert.equal(lost?.loot, 700)
-  assert.equal(lost?.energy, 7)
-  assert.ok(won)
-  assert.equal(walk(won, 45, 46).loot, 1400)
 })
 
 test('a bust records how close it was and what was dropped', () => {

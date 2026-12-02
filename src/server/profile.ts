@@ -1,7 +1,9 @@
-// Pure rules for what outlives a run: bank, skins, streak, heist log.
+// Pure rules for what outlives a run: shards, gear, streak, expedition log.
 import {
   type Profile,
   type Run,
+  SHARD_RATE,
+  SHARDS_PER_SECTOR,
   SKINS,
   type SkinId,
   SYNDICATE_BONUS,
@@ -9,7 +11,7 @@ import {
 } from '../shared/api.ts'
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const FIRST_HEIST = '2026-12-01' // Heist #1
+const FIRST_DAY = '2026-12-01' // Expedition #1
 
 export type Stored = Profile & {
   /** Last UTC day that counts toward the streak. */
@@ -20,7 +22,7 @@ export type Stored = Profile & {
 
 export function newProfile(): Stored {
   return {
-    bank: 0,
+    shards: 0,
     owned: ['rookie', 'cyan'],
     avatar: 'rookie',
     trail: 'cyan',
@@ -35,13 +37,15 @@ export function daysBetween(from: string, to: string): number {
   return Math.round((Date.parse(to) - Date.parse(from)) / DAY_MS)
 }
 
-/** A daily run ended: bank the loot and move the streak. */
+/** A daily run ended: award Tech Shards and move the streak. */
 export function endRun(p: Stored, run: Run, date: string): Stored {
   const next = {...p, due: {...p.due}}
   const escaped = run.status === 'escaped'
   if (escaped) {
-    next.bank += run.loot
-    next.due[date] = Math.round(run.loot * SYNDICATE_BONUS)
+    const earned =
+      Math.round(run.loot * SHARD_RATE) + SHARDS_PER_SECTOR * run.floor
+    next.shards += earned
+    next.due[date] = Math.round(earned * SYNDICATE_BONUS)
   }
   // An old run finished after a newer day must not rewrite the streak.
   if (p.lastDay && daysBetween(p.lastDay, date) <= 0) return next
@@ -68,7 +72,7 @@ export function settle(
   const next = {...p, due: {...p.due}}
   for (const [date, bonus] of Object.entries(p.due)) {
     if ((totals[date] ?? 0) >= SYNDICATE_TARGET) {
-      next.bank += bonus
+      next.shards += bonus
       delete next.due[date]
     } else if (daysBetween(date, today) > 6) {
       delete next.due[date]
@@ -89,10 +93,10 @@ export function useSkin(p: Stored, id: SkinId): Stored | undefined {
   if (!Object.hasOwn(SKINS, id)) return
   const skin = SKINS[id]
   const owned = p.owned.includes(id)
-  if (!owned && p.bank < skin.price) return
+  if (!owned && p.shards < skin.price) return
   const next = {
     ...p,
-    bank: owned ? p.bank : p.bank - skin.price,
+    shards: owned ? p.shards : p.shards - skin.price,
     owned: owned ? p.owned : [...p.owned, id],
   }
   return skin.kind === 'avatar'
@@ -101,7 +105,7 @@ export function useSkin(p: Stored, id: SkinId): Stored | undefined {
 }
 
 /** Spoiler-free: outcomes in order, never directions. */
-export function heistLog(
+export function expeditionLog(
   run: Run,
   name: string,
   date: string,
@@ -109,10 +113,10 @@ export function heistLog(
 ): string {
   const result =
     run.status === 'escaped'
-      ? `ESCAPED Floor ${run.floor} ($${run.loot.toLocaleString('en-US')})`
-      : `BUSTED on Floor ${run.floor}`
+      ? `EXTRACTED Sector ${run.floor} (${run.loot.toLocaleString('en-US')} PTS)`
+      : `SIGNAL LOST in Sector ${run.floor}`
   const seconds = Math.round(((run.endedAt ?? 0) - run.startedAt) / 1000)
   const flame = streak > 1 ? ` 🔥${streak}` : ''
-  const number = daysBetween(FIRST_HEIST, date) + 1
-  return `[Heist #${number}] u/${name}${flame} — ${result} in ${seconds}s\n\n${run.log}`
+  const number = daysBetween(FIRST_DAY, date) + 1
+  return `[Expedition #${number}] u/${name}${flame} — ${result} in ${seconds}s\n\n${run.log}`
 }

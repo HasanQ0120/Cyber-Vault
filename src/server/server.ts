@@ -12,7 +12,6 @@ import {
   Endpoint,
   EndpointMethod,
   type ErrorRsp,
-  type JoinRsp,
   type LeaderboardRsp,
   type Mode,
   type ModeReq,
@@ -50,14 +49,13 @@ import {
   today,
 } from './db.ts'
 import {buy, cashOut, goDeeper, move, scan} from './game.ts'
-import {heistLog, newProfile, publicProfile, useSkin} from './profile.ts'
+import {expeditionLog, newProfile, publicProfile, useSkin} from './profile.ts'
 
 type AnyRsp =
   | View
   | LeaderboardRsp
   | ChampionRsp
   | ShareRsp
-  | JoinRsp
   | StatsRsp
   | UiResponse
   | TriggerResponse
@@ -138,9 +136,6 @@ async function route(
       case Endpoint.Pin:
         rsp = await routePin(await readJson<PinReq>(reqMsg))
         break
-      case Endpoint.Join:
-        rsp = await routeJoin()
-        break
       case Endpoint.Stats:
         rsp = {
           players: await dbPlayerCount(),
@@ -211,11 +206,11 @@ async function routeStart({mode}: ModeReq): Promise<View | ErrorRsp> {
   if (!isMode(mode)) return BAD_MODE
   if (mode === 'practice') {
     if (!isOver((await dbGetGame('daily', userId))?.run)) {
-      return {error: 'finish today’s heist first', status: 403}
+      return {error: 'finish today’s expedition first', status: 403}
     }
   } else if (postDate() !== today() && !(await dbGetGame(mode, userId))) {
     // A run already started may be resumed after the day ends.
-    return {error: 'this vault is closed', status: 403}
+    return {error: 'this expedition is closed', status: 403}
   }
   await dbStartGame(mode, userId)
   if (mode === 'daily') await dbCountPlayer(userId)
@@ -254,7 +249,7 @@ async function routeSkin({mode, skin}: SkinReq): Promise<View | ErrorRsp> {
   return saved ? view(mode) : REFUSED
 }
 
-/** Post the heist log as the player. The text is built here, not sent in. */
+/** Post the expedition log as the player. The text is built here, not sent in. */
 async function routeShare(): Promise<ShareRsp | ErrorRsp> {
   const {userId, username, postId} = context
   if (!userId || !username || !postId) return LOGIN
@@ -264,7 +259,7 @@ async function routeShare(): Promise<ShareRsp | ErrorRsp> {
     const {streak} = publicProfile(await dbGetProfile(userId), today())
     await reddit.submitComment({
       id: postId,
-      text: heistLog(run, username, postDate(), streak),
+      text: expeditionLog(run, username, postDate(), streak),
       runAs: 'USER',
     })
   } catch (err) {
@@ -293,21 +288,16 @@ async function routePin({tile, message}: PinReq): Promise<View | ErrorRsp> {
   return view('daily')
 }
 
-/** Only ever called from the player's own tap on "Join". */
-async function routeJoin(): Promise<JoinRsp | ErrorRsp> {
-  if (!context.userId) return LOGIN
-  await reddit.subscribeToCurrentSubreddit()
-  return {joined: true}
-}
-
 /** The best path is a spoiler: only for players whose own run is over. */
 async function routeChampion(): Promise<ChampionRsp | ErrorRsp> {
   const {userId} = context
   if (!userId) return LOGIN
   if (!isOver((await dbGetGame('daily', userId))?.run)) {
-    return {error: 'finish today’s heist first', status: 403}
+    return {error: 'finish today’s expedition first', status: 403}
   }
-  return (await dbChampion()) ?? {error: 'nobody has escaped yet', status: 404}
+  return (
+    (await dbChampion()) ?? {error: 'nobody has extracted yet', status: 404}
+  )
 }
 
 async function routeMenuNewPost(): Promise<UiResponse> {
@@ -327,7 +317,7 @@ async function routeDailyPost(): Promise<TriggerResponse> {
 async function submitVaultPost(): ReturnType<typeof reddit.submitCustomPost> {
   const date = today()
   const post = await reddit.submitCustomPost({
-    title: `Vault Heist ${date}: crack today’s vault`,
+    title: `Sector Recovery ${date}: recover today’s data`,
     postData: {date},
   })
   await dbSetDailyPost(post.id)

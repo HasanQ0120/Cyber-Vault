@@ -14,7 +14,7 @@
   "server": {},
   "permissions": {
     "redis": true,
-    "reddit": {"asUser": ["SUBMIT_COMMENT", "SUBSCRIBE_TO_SUBREDDIT"]}
+    "reddit": {"asUser": ["SUBMIT_COMMENT"]}
   },
   "scheduler": {
     "tasks": {
@@ -27,8 +27,8 @@
   "menu": {
     "items": [
       {
-        "label": "[Vault Heist] New Post",
-        "description": "Create a new Vault Heist post.",
+        "label": "[Sector Recovery] New Post",
+        "description": "Create a new Sector Recovery post.",
         "location": "subreddit",
         "endpoint": "/internal/on/menu/new-post"
       }

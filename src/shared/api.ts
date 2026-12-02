@@ -2,46 +2,38 @@ export const SIZE = 7
 export const ENTRANCE = 45 // bottom row, middle column
 export const FLOORS = 3
 export const SCANS = 2 // free per floor, not carried over
-export const SYNDICATE_TARGET = 50_000 // escaped loot per day, whole subreddit
-export const SYNDICATE_BONUS = 0.25
+export const SYNDICATE_TARGET = 50_000 // PTS extracted per day, whole subreddit
+export const SYNDICATE_BONUS = 0.25 // extra Tech Shards once it is reached
+export const SHARD_RATE = 0.1 // of extracted PTS
+export const SHARDS_PER_SECTOR = 200
 
 /** Winner's pin: fixed phrases only, so there is no free text to moderate. */
 export const PIN_MESSAGES = [
-  '⚠ Laser left!',
-  '⚠ Laser right!',
-  '⚠ Laser ahead!',
-  '💰 Treat this way!',
+  '⚠ Hazard left!',
+  '⚠ Hazard right!',
+  '⚠ Hazard ahead!',
+  '💾 Data this way!',
   '✅ Safe path here',
 ] as const
 export type Pin = {tile: number; name: string; message: number}
 
-/** Black market: paid from the current run's loot. */
+/** Field tools: paid from the current run's loot. */
 export const ITEMS = {
-  scan: {label: '🔍 +1 scan', price: 500},
-  cell: {label: '🔋 +3 moves', price: 1000},
+  scan: {label: '🔍 Extra Scan', price: 500},
+  cell: {label: '🔋 Energy Cell +3', price: 1000},
   shield: {label: '🛡 EMP shield', price: 1500},
 } as const
 export type Item = keyof typeof ITEMS
 
-/** Cosmetics only: paid from lifetime banked cash. */
+/** Cosmetics only: paid with Tech Shards. */
 export const SKINS = {
-  rookie: {kind: 'avatar', label: 'Rookie Runner', price: 0, look: '🥷'},
-  phantom: {kind: 'avatar', label: 'Neon Phantom', price: 10_000, look: '👾'},
-  cipher: {kind: 'avatar', label: 'Golden Cipher', price: 35_000, look: '🕵️'},
-  obsidian: {
-    kind: 'avatar',
-    label: 'Obsidian Ghost',
-    price: 100_000,
-    look: '👻',
-  },
-  cyan: {kind: 'trail', label: 'Default Cyan', price: 0, look: '#4cc9f0'},
-  emerald: {
-    kind: 'trail',
-    label: 'Emerald Glitch',
-    price: 5000,
-    look: '#2dd881',
-  },
-  gold: {kind: 'trail', label: 'Royal Gold', price: 20_000, look: '#ffd166'},
+  rookie: {kind: 'avatar', label: 'Rookie Ranger', price: 0, look: '🧑‍🚀'},
+  phantom: {kind: 'avatar', label: 'Neon Scout', price: 2000, look: '🤖'},
+  cipher: {kind: 'avatar', label: 'Cyber Architect', price: 6000, look: '🧑‍💻'},
+  obsidian: {kind: 'avatar', label: 'Quantum Ghost', price: 15_000, look: '👻'},
+  cyan: {kind: 'trail', label: 'Cyan', price: 0, look: '#4cc9f0'},
+  emerald: {kind: 'trail', label: 'Emerald', price: 1000, look: '#2dd881'},
+  gold: {kind: 'trail', label: 'Solar Gold', price: 4000, look: '#ffd166'},
 } as const
 export type SkinId = keyof typeof SKINS
 export type AvatarId = {
@@ -57,15 +49,12 @@ export function diagonals(i: number): number[] {
 }
 
 export type Mode = 'daily' | 'practice'
-export type Tile = 'safe' | 'gold' | 'laser' | 'fever'
+export type Tile = 'safe' | 'gold' | 'laser'
 /** `door`: vault open, waiting for cash out or go deeper. */
 export type Status = 'active' | 'door' | 'escaped' | 'busted'
 
-/**
- * `diag` (gold only): is any diagonal neighbour a laser?
- * `won` (fever only): did the gamble double the bag?
- */
-export type Seen = {tile: Tile; near: number; diag?: boolean; won?: boolean}
+/** `diag` (Data Node only): is any diagonal neighbour a hazard? */
+export type Seen = {tile: Tile; near: number; diag?: boolean}
 
 /** What a bust left behind. The floor's lasers are shown only afterwards. */
 export type Bust = {distance: number; dropped: number; lasers: number[]}
@@ -83,9 +72,8 @@ export type Run = {
   cellUsed: boolean
   /** Tiles checked from a distance on this floor; true = laser. */
   scanned: {[index: number]: boolean}
-  /** Gold and the fever tile are public from the start of a floor. */
+  /** Data Nodes (gold) are public from the start of a sector. */
   gold: number[]
-  fever: number
   status: Status
   /** Visited tiles on this floor; `near` = lasers on the 4 neighbours. */
   seen: {[index: number]: Seen}
@@ -106,7 +94,7 @@ export type Ghosts = {
 }
 
 export type Profile = {
-  bank: number
+  shards: number
   owned: SkinId[]
   avatar: AvatarId
   trail: TrailId
@@ -140,7 +128,6 @@ export type Score = {
 export type LeaderboardRsp = {date: string; top: Score[]}
 export type ChampionRsp = {name: string; avatar: AvatarId; path: number[]}
 export type ShareRsp = {shared: true}
-export type JoinRsp = {joined: true}
 export type StatsRsp = {players: number; topLoot: number}
 
 /** Generic error detail for all responses. */
@@ -166,7 +153,6 @@ export const Endpoint = {
   Leaderboard: 'api/leaderboard',
   Champion: 'api/champion',
   Pin: 'api/pin',
-  Join: 'api/join',
   Stats: 'api/stats',
   OnAppInstall: 'internal/on/app/install',
   OnMenuNewPost: 'internal/on/menu/new-post',
@@ -186,7 +172,6 @@ export const EndpointMethod = {
   [Endpoint.Leaderboard]: 'GET',
   [Endpoint.Champion]: 'GET',
   [Endpoint.Pin]: 'POST',
-  [Endpoint.Join]: 'POST',
   [Endpoint.Stats]: 'GET',
   [Endpoint.OnAppInstall]: 'POST',
   [Endpoint.OnMenuNewPost]: 'POST',

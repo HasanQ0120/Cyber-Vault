@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Vault Heist</title>
+    <title>Sector Recovery</title>
     <link rel="modulepreload" href="game.js">
     <style>
     body {
@@ -129,10 +129,6 @@
       border-color: #ff4d6d;
       color: #ffd0d8;
     }
-    #board button.fever {
-      color: #e0aaff;
-      border-color: #9d4edd;
-    }
     #board button.clear {
       color: #7cf7c4;
     }
@@ -200,7 +196,7 @@
       padding: 0 0.5rem 0.5rem;
     }
     #scores h2,
-    #locker h2,
+    #gear h2,
     #help h2 {
       font-size: 1rem;
       text-align: center;
@@ -228,7 +224,7 @@
     #actions button {
       padding: 0.45rem 0.9rem;
     }
-    #locker,
+    #gear,
     #help {
       width: min(88vw, 360px);
       border: 2px solid #3a6ea5;
@@ -263,7 +259,7 @@
     }
     #skins button,
     #help form button,
-    #locker form button {
+    #gear form button {
       padding: 0.4rem;
       border: 2px solid transparent;
       font-size: 0.8rem;
@@ -324,7 +320,7 @@
   <body>
     <main id="panel">
       <div class="goal">
-        <span id="syndicate-label">Syndicate goal</span>
+        <span id="syndicate-label">Network goal</span>
         <progress
           id="syndicate"
           value="0"
@@ -333,14 +329,14 @@
         ></progress>
       </div>
       <header>
-        <span id="floor">Floor 1/3</span>
+        <span id="floor">Sector 1/3</span>
         <span id="energy">⚡ 10</span>
-        <span id="loot">$0</span>
+        <span id="loot">0 PTS</span>
         <span class="tools">
           <button id="help-open" type="button" aria-label="How to play">
             ❓
           </button>
-          <button id="locker-open" type="button" aria-label="Locker and skins">
+          <button id="gear-open" type="button" aria-label="Gear Shop">
             🎒
           </button>
           <button
@@ -354,41 +350,50 @@
         </span>
       </header>
       <div id="mode"></div>
-      <fieldset id="board" aria-label="Vault floor"></fieldset>
+      <fieldset id="board" aria-label="Sector grid"></fieldset>
       <section id="scores" hidden>
-        <h2 id="scores-title">Top thieves</h2>
+        <h2 id="scores-title">Top explorers</h2>
         <ol id="scores-list"></ol>
-        <p id="scores-empty">Nobody has escaped yet.</p>
+        <p id="scores-empty">Nobody has extracted yet.</p>
         <button id="watch" type="button">▶ Watch #1 run</button>
       </section>
       <p id="message" role="status">Loading…</p>
-      <div id="market" role="toolbar" aria-label="Black market"></div>
+      <div id="market" role="toolbar" aria-label="Field tools"></div>
       <div id="actions"></div>
-      <ul id="pins" aria-label="Markers left by other thieves"></ul>
+      <ul id="pins" aria-label="Markers left by other explorers"></ul>
     </main>
     <dialog id="help" aria-label="How to play">
       <h2>How to play</h2>
       <ul>
-        <li>Tap a glowing tile (or use arrow keys). Each step costs 1 move.</li>
-        <li>The number = lasers on the 4 tiles beside you.</li>
+        <li>Reach the 🌀 Exit Portal in 3 underground sectors.</li>
+        <li>
+          Tap a glowing tile (or use arrow keys). Each step costs 1 energy.
+        </li>
+        <li>The number = hazards on the 4 tiles beside you.</li>
         <li>Scan (S key) checks a tile without stepping on it.</li>
         <li>
-          💰 in a row builds a streak. A red ✕ means a laser on a diagonal.
+          💾 Data Nodes in a row build a streak. A red ✕ means a hazard on a
+          diagonal.
         </li>
-        <li>? is a gamble: double your bag, or lose moves.</li>
         <li>
-          At the 🚪: cash out, or go deeper for more. Deeper, a laser busts you.
+          No guessing needed: every sector has a route the clues can prove.
         </li>
-        <li>Dots, ⚠ and 📌 are other thieves' trails, lasers and markers.</li>
-        <li>One scored heist a day.</li>
+        <li>
+          At the portal: Extract Data Safely, or advance for 2× and 3× points.
+        </li>
+        <li>Fail a sector and the unextracted data is lost.</li>
+        <li>
+          Dots, ⚠ and 📌 are other explorers' trails, hazards and markers.
+        </li>
+        <li>One scored expedition a day.</li>
       </ul>
       <form method="dialog">
         <button type="submit">Got it</button>
       </form>
     </dialog>
-    <dialog id="locker" aria-label="Locker">
-      <h2>Locker</h2>
-      <p id="bank"></p>
+    <dialog id="gear" aria-label="Gear Shop">
+      <h2>Gear Shop</h2>
+      <p id="shards"></p>
       <div id="skins"></div>
       <form method="dialog">
         <button type="submit">Close</button>

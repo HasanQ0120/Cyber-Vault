@@ -13,10 +13,6 @@ installFakeRedis()
 reddit.submitComment = (async (options: {text?: string}) => {
   console.log(`\n[comment that would be posted]\n${options.text}\n`)
 }) as unknown as typeof reddit.submitComment
-reddit.subscribeToCurrentSubreddit = async () => {
-  console.log('[would join the subreddit]')
-}
-
 createServer(async (req, rsp) => {
   const url = new URL(req.url ?? '/', 'http://localhost')
   if (url.pathname.startsWith('/api/')) {

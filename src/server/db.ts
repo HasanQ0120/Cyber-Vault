@@ -46,10 +46,10 @@ export function postDate(): string {
 // The version in a key is bumped when the stored shape changes.
 function gameKey(mode: Mode, userId: string): string {
   return mode === 'daily'
-    ? `run:3:${postDate()}:${userId}`
-    : `practice:3:${userId}`
+    ? `run:4:${postDate()}:${userId}`
+    : `practice:4:${userId}`
 }
-const bankKey = (userId: string): string => `bank:${userId}`
+const shardsKey = (userId: string): string => `shards:${userId}`
 const boardKey = (): string => `lb:${postDate()}`
 const metaKey = (): string => `lbmeta:${postDate()}`
 const totalKey = (date: string): string => `syndicate_total:${date}`
@@ -63,7 +63,7 @@ function expiry(mode: Mode): Date {
 
 /** The one shared vault for today; the first caller creates it. */
 async function dailyFloors(): Promise<Floor[]> {
-  const key = `vault:2:${postDate()}`
+  const key = `vault:3:${postDate()}`
   if (!(await redis.get(key))) {
     // NX: if two players race, only one vault is kept.
     await redis.set(key, JSON.stringify(makeFloors()), {
@@ -95,13 +95,13 @@ export async function dbStartGame(mode: Mode, userId: string): Promise<void> {
 }
 
 async function readProfile(userId: string): Promise<Stored> {
-  const json = await redis.get(bankKey(userId))
+  const json = await redis.get(shardsKey(userId))
   return json ? {...newProfile(), ...JSON.parse(json)} : newProfile()
 }
 
 /**
  * Apply one change atomically, so parallel requests cannot try several tiles
- * from the same position. When a daily run ends, the bank, streak, leaderboard
+ * from the same position. When a daily run ends, shards, streak, leaderboard
  * and syndicate total move in the same transaction. Undefined means refused or
  * lost the race.
  */
@@ -111,7 +111,7 @@ export async function dbUpdateRun(
   change: (game: Game) => Run | undefined,
 ): Promise<{before: Run; run: Run} | undefined> {
   const key = gameKey(mode, userId)
-  const tx = await redis.watch(key, bankKey(userId))
+  const tx = await redis.watch(key, shardsKey(userId))
   const json = await redis.get(key)
   const game: Game | undefined = json ? JSON.parse(json) : undefined
   const run = game && change(game)
@@ -131,7 +131,7 @@ export async function dbUpdateRun(
   await tx.set(key, JSON.stringify({floors: game.floors, run}), {
     expiration: expiry(mode),
   })
-  if (profile) await tx.set(bankKey(userId), JSON.stringify(profile))
+  if (profile) await tx.set(shardsKey(userId), JSON.stringify(profile))
   const {username} = context
   if (profile && run.status === 'escaped' && username) {
     const seconds = Math.round(((run.endedAt ?? 0) - run.startedAt) / 1000)
@@ -164,14 +164,14 @@ export async function dbUpdateProfile(
   userId: string,
   change: (profile: Stored) => Stored | undefined,
 ): Promise<Stored | undefined> {
-  const tx = await redis.watch(bankKey(userId))
+  const tx = await redis.watch(shardsKey(userId))
   const next = change(await readProfile(userId))
   if (!next) {
     await tx.unwatch()
     return
   }
   await tx.multi()
-  await tx.set(bankKey(userId), JSON.stringify(next))
+  await tx.set(shardsKey(userId), JSON.stringify(next))
   const done = await tx.exec()
   return done?.length ? next : undefined
 }
@@ -277,22 +277,22 @@ export async function dbTopScores(): Promise<Score[]> {
   )
 }
 
-/** One line comparing this player with the thief ranked just above. */
+/** One line comparing this player with the explorer ranked just above. */
 export async function dbRival(username: string): Promise<string | null> {
   const own = await redis.zScore(boardKey(), username)
   const ascending = await redis.zRank(boardKey(), username)
   if (own === undefined || ascending === undefined) return null
   const rank = (await redis.zCard(boardKey())) - ascending // 1 = best
-  if (rank === 1) return 'You are #1 today. Defend the crown!'
+  if (rank === 1) return 'You are #1 today. Hold the top spot!'
   const [above] = await ranked(rank - 2, rank - 2)
   if (!above) return null
   const them = toScore(above.member, above.score)
   const you = toScore(username, own)
   if (them.loot === you.loot) {
-    return `You are #${rank}: tied on cash with u/${them.name}, but slower.`
+    return `You are #${rank}: tied on PTS with u/${them.name}, but slower.`
   }
   const gap = (them.loot - you.loot).toLocaleString('en-US')
-  return `You are #${rank}: just $${gap} behind u/${them.name}.`
+  return `You are #${rank}: just ${gap} PTS behind u/${them.name}.`
 }
 
 export async function dbChampion(): Promise<ChampionRsp | undefined> {
@@ -306,7 +306,7 @@ export async function dbChampion(): Promise<ChampionRsp | undefined> {
 export type Once = 'shared' | 'pinned'
 
 function onceKey(kind: Once, userId: string): string {
-  return `${kind}:${postDate()}:${userId}`
+  return `${kind}:4:${postDate()}:${userId}`
 }
 
 export async function dbHasDone(kind: Once, userId: string): Promise<boolean> {

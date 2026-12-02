@@ -129,31 +129,31 @@ async function state(user: string): Promise<View> {
   return (await rsp.json()) as View
 }
 
-test('escaping banks the loot, names a rival and fills the goal', async () => {
+test('extracting awards shards, names a rival and fills the goal', async () => {
   await cashOutAs('rich', 5500)
   await cashOutAs('poor', 5000)
   const poor = await state('poor')
-  assert.equal(poor.profile.bank, 5000)
+  assert.equal(poor.profile.shards, 700)
   assert.equal(poor.profile.streak, 1)
   assert.equal(poor.syndicate, 10_500)
-  assert.equal(poor.rival, 'You are #2: just $500 behind u/rich.')
+  assert.equal(poor.rival, 'You are #2: just 500 PTS behind u/rich.')
 })
 
 test('cracking the goal pays earlier escapers their bonus once', async () => {
   await cashOutAs('early', 4000)
   await cashOutAs('whale', 60_000)
-  assert.equal((await state('early')).profile.bank, 5000)
-  assert.equal((await state('early')).profile.bank, 5000)
+  assert.equal((await state('early')).profile.shards, 750)
+  assert.equal((await state('early')).profile.shards, 750)
 })
 
-test('skins need banked cash', async () => {
-  await cashOutAs('thief', 6000)
+test('gear needs Tech Shards', async () => {
+  await cashOutAs('buyer', 10_000)
   const buy = (skin: string) => post(Endpoint.Skin, {mode: 'daily', skin})
   assert.equal((await buy('phantom')).status, 409)
   assert.equal((await buy('emerald')).status, 200)
   assert.equal((await buy('emerald')).status, 200) // wearing it again is free
-  const {profile} = await state('thief')
-  assert.deepEqual([profile.bank, profile.trail], [1000, 'emerald'])
+  const {profile} = await state('buyer')
+  assert.deepEqual([profile.shards, profile.trail], [200, 'emerald'])
 })
 
 test('others see footprints; practice leaves none', async () => {

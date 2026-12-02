@@ -16,13 +16,14 @@ export type Floor = {
   door: number
   lasers: number[]
   gold: number[]
-  fever: number
 }
 
 const LASERS = [9, 11, 13]
 const GOLD = 6
 const START_ENERGY = 10
 const DOOR_BONUS_ENERGY = 8
+// The fewest moves anyone can start a sector with.
+const SOLVE_BUDGET = 8
 
 export function neighbours(i: number): number[] {
   const col = i % SIZE
@@ -34,10 +35,104 @@ export function neighbours(i: number): number[] {
   ].filter(n => n >= 0 && n < SIZE * SIZE)
 }
 
-export function makeFloor(floor: number, random = Math.random): Floor {
+function manhattan(a: number, b: number): number {
+  return (
+    Math.abs(Math.floor(a / SIZE) - Math.floor(b / SIZE)) +
+    Math.abs((a % SIZE) - (b % SIZE))
+  )
+}
+
+export type Action = {move: number} | {scan: number}
+
+/**
+ * A route to the portal that never guesses, or undefined. It uses only what a
+ * player is shown: radar numbers on visited tiles, scan results, Data Nodes
+ * and the portal. `floor.lasers` is read only through those two clues.
+ */
+export function solve(floor: Floor): Action[] | undefined {
+  const hazards = new Set(floor.lasers)
+  const radar = (i: number): number =>
+    neighbours(i).filter(n => hazards.has(n)).length
+  const clues = new Map([[ENTRANCE, radar(ENTRANCE)]])
+  const safe = new Set([ENTRANCE, floor.door, ...floor.gold])
+  const bad = new Set<number>()
+  const unknown = (i: number): number[] =>
+    neighbours(i).filter(n => !safe.has(n) && !bad.has(n))
+  const actions: Action[] = []
+  let pos = ENTRANCE
+  let moves = 0
+  let scans = SCANS
+
+  const scanAt = (at: number): void => {
+    scans--
+    actions.push({scan: at})
+    ;(hazards.has(at) ? bad : safe).add(at)
+  }
+
+  while (moves < SOLVE_BUDGET) {
+    // Deduce until nothing changes: no hazards left, or only hazards left.
+    for (let again = true; again; ) {
+      again = false
+      for (const [i, near] of clues) {
+        const open = unknown(i)
+        const left = near - neighbours(i).filter(n => bad.has(n)).length
+        if (!open.length || (left !== 0 && left !== open.length)) continue
+        for (const n of open) (left ? bad : safe).add(n)
+        again = true
+      }
+    }
+
+    // Breadth-first over known-safe tiles: distance and first step to each.
+    const reach = new Map([[pos, {distance: 0, first: pos}]])
+    for (const [at, {distance, first}] of reach) {
+      for (const n of neighbours(at)) {
+        if (!safe.has(n) || reach.has(n)) continue
+        reach.set(n, {distance: distance + 1, first: at === pos ? n : first})
+      }
+    }
+
+    if (!reach.has(floor.door)) {
+      const closer = (n: number): boolean =>
+        manhattan(n, floor.door) < manhattan(pos, floor.door)
+      const ahead = unknown(pos).find(closer)
+      const blocked = !neighbours(pos).some(n => safe.has(n) && closer(n))
+      if (scans && blocked && ahead !== undefined) {
+        scanAt(ahead)
+        continue
+      }
+    }
+
+    const cost = (i: number): number =>
+      (reach.get(i)?.distance ?? 0) + manhattan(i, floor.door)
+    const reachable = [...reach.keys()].filter(i => i !== pos)
+    let targets = reach.has(floor.door)
+      ? [floor.door]
+      : reachable.filter(i => !clues.has(i))
+    // Nothing new to visit: walk to where a scan would still help.
+    if (!targets.length && scans) {
+      const here = unknown(pos)[0]
+      if (here !== undefined) {
+        scanAt(here)
+        continue
+      }
+      targets = reachable.filter(i => unknown(i).length)
+    }
+    const target = targets.sort((a, b) => cost(a) - cost(b))[0]
+    if (target === undefined) return
+
+    pos = reach.get(target)?.first ?? pos
+    moves++
+    actions.push({move: pos})
+    safe.add(pos)
+    clues.set(pos, radar(pos))
+    if (pos === floor.door) return actions
+  }
+}
+
+function randomFloor(floor: number, random: () => number): Floor {
   const pick = (n: number): number => Math.floor(random() * n)
   const doorCol = 1 + pick(5)
-  // Carve a shortest path (6-8 steps) first; no lasers or fever tile on it.
+  // Carve a shortest path (6-8 steps) first; no hazards on it.
   const path = new Set([ENTRANCE])
   let row = SIZE - 1
   let col = ENTRANCE % SIZE
@@ -60,11 +155,14 @@ export function makeFloor(floor: number, random = Math.random): Floor {
     all.filter(i => i !== ENTRANCE && i !== doorCol && !lasers.includes(i)),
     GOLD,
   )
-  const fever = take(
-    all.filter(i => !path.has(i) && !lasers.includes(i) && !gold.includes(i)),
-    1,
-  )[0] as number
-  return {door: doorCol, lasers, gold, fever}
+  return {door: doorCol, lasers, gold}
+}
+
+/** Redraw until the sector can be finished by deduction alone. */
+export function makeFloor(floor: number, random = Math.random): Floor {
+  let next = randomFloor(floor, random)
+  while (!solve(next)) next = randomFloor(floor, random)
+  return next
 }
 
 export function makeFloors(): Floor[] {
@@ -89,7 +187,6 @@ function enter(floor: Floor, number: number) {
     cellUsed: false,
     scanned: {},
     gold: floor.gold,
-    fever: floor.fever,
     status: 'active' as const,
     seen: {[ENTRANCE]: see(floor, ENTRANCE, 'safe')},
   }
@@ -108,9 +205,7 @@ export function newRun(floors: Floor[], now: number): Run {
 }
 
 function bust(run: Run, floor: Floor, now: number, dropped: number): Run {
-  const distance =
-    Math.abs(Math.floor(run.pos / SIZE) - Math.floor(floor.door / SIZE)) +
-    Math.abs((run.pos % SIZE) - (floor.door % SIZE))
+  const distance = manhattan(run.pos, floor.door)
   return {
     ...run,
     status: 'busted',
@@ -127,40 +222,31 @@ export function move(
   floors: Floor[],
   to: number,
   now: number,
-  random = Math.random,
 ): Run | undefined {
   if (run.status !== 'active' || !neighbours(run.pos).includes(to)) return
   const floor = floors[run.floor - 1] as Floor
   const visited = run.seen[to]
-  // Gold, lasers and the fever tile trigger only on the first visit.
+  // Data Nodes and hazards trigger only on the first visit.
   const tile: Tile = floor.lasers.includes(to)
     ? 'laser'
     : floor.gold.includes(to)
       ? 'gold'
-      : floor.fever === to
-        ? 'fever'
-        : 'safe'
+      : 'safe'
   const fresh = visited ? 'safe' : tile
   const blocked = fresh === 'laser' && run.shield
-  const won = fresh === 'fever' ? random() < 0.5 : undefined
-  const seen = visited ?? see(floor, to, tile)
   const next: Run = {
     ...run,
     pos: to,
     energy: run.energy - 1,
     shield: run.shield && !blocked,
     streak: fresh === 'gold' ? run.streak + 1 : 0,
-    seen: {...run.seen, [to]: won === undefined ? seen : {...seen, won}},
+    seen: {...run.seen, [to]: visited ?? see(floor, to, tile)},
     path: [...run.path, run.floor * 100 + to],
   }
   next.loot += 500 * run.floor * next.streak
-  // A laser costs 3 moves in total, a lost gamble 1 + 2.
+  // A hazard costs 3 moves in total.
   if (fresh === 'laser' && !blocked) next.energy -= 2
-  if (won === true) next.loot *= 2
-  if (won === false) next.energy -= 2
-  next.log += blocked
-    ? '🛡'
-    : {safe: '⬛', gold: '💰', laser: '🔥', fever: '🎰'}[fresh]
+  next.log += blocked ? '🛡' : {safe: '⬛', gold: '💾', laser: '🔥'}[fresh]
 
   if (fresh === 'laser' && !blocked && run.floor > 1) {
     return bust(next, floor, now, next.loot)
@@ -169,7 +255,7 @@ export function move(
     next.status = 'door'
     next.loot += 2000 * run.floor
     next.energy = Math.max(next.energy, 0) + DOOR_BONUS_ENERGY
-    next.log += '🚪'
+    next.log += '🌀'
     return next
   }
   if (next.energy <= 0) return bust(next, floor, now, next.loot)

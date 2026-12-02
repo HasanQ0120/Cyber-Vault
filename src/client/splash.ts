@@ -11,13 +11,13 @@ async function showStats(): Promise<void> {
   const stats = document.getElementById('stats') as HTMLElement
   try {
     const {players, topLoot} = await api<StatsRsp>(Endpoint.Stats)
-    const thieves = players === 1 ? 'thief has' : 'thieves have'
+    const thieves = players === 1 ? 'explorer has' : 'explorers have'
     const haul = topLoot
-      ? ` Top haul: $${topLoot.toLocaleString('en-US')}`
-      : ' No escapes yet.'
+      ? ` Best: ${topLoot.toLocaleString('en-US')} PTS`
+      : ' No extractions yet.'
     stats.textContent = players
-      ? `${players} ${thieves} entered today.${haul}`
-      : 'Nobody has entered today. Be the first!'
+      ? `${players} ${thieves} set out today.${haul}`
+      : 'Nobody has set out today. Be the first!'
   } catch (err) {
     console.error(err) // stats are decoration; the button still works
   }

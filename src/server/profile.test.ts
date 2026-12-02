@@ -4,7 +4,7 @@ import type {Run} from '../shared/api.ts'
 import {makeFloors, newRun} from './game.ts'
 import {
   endRun,
-  heistLog,
+  expeditionLog,
   newProfile,
   publicProfile,
   type Stored,
@@ -43,17 +43,17 @@ test('a missed day shows as no streak; old runs change nothing', () => {
   assert.equal(endRun(escapeDays(3), busted, day(2)).streak, 3)
 })
 
-test('syndicate bonus waits for the target', () => {
+test('10% of PTS plus 200 per sector; bonus waits for the goal', () => {
   const p = escapeDays(1)
-  assert.equal(settle(p, {[day(1)]: 49_999}, day(1)).bank, 1000)
-  assert.equal(settle(p, {[day(1)]: 50_000}, day(1)).bank, 1250)
+  assert.equal(settle(p, {[day(1)]: 49_999}, day(1)).shards, 300)
+  assert.equal(settle(p, {[day(1)]: 50_000}, day(1)).shards, 375)
   assert.deepEqual(settle(p, {}, day(9)).due, {})
 })
 
-test('heist log has the result and no positions', () => {
-  const log = heistLog({...escaped, log: '⬛💰🚪'}, 'hasan', day(2), 3)
+test('expedition log has the result and no positions', () => {
+  const log = expeditionLog({...escaped, log: '⬛💾🌀'}, 'hasan', day(2), 3)
   assert.equal(
     log,
-    '[Heist #2] u/hasan 🔥3 — ESCAPED Floor 1 ($1,000) in 34s\n\n⬛💰🚪',
+    '[Expedition #2] u/hasan 🔥3 — EXTRACTED Sector 1 (1,000 PTS) in 34s\n\n⬛💾🌀',
   )
 })
