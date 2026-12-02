@@ -196,10 +196,42 @@ test('stats count each player once', async () => {
   await post(Endpoint.Start, {mode: 'daily'})
   await cashOutAs('second', 3000)
   const rsp = await fetch(`${serverURL}/${Endpoint.Stats}`)
-  assert.deepEqual((await rsp.json()) as StatsRsp, {
-    players: 2,
-    topLoot: 3000,
-  })
+  const stats = (await rsp.json()) as StatsRsp
+  assert.deepEqual([stats.players, stats.topLoot], [2, 3000])
+})
+
+const todayUtc = (): string => new Date().toISOString().slice(0, 10)
+
+test('the day contract is rolled once and saved for everyone', async () => {
+  const first = await fetch(`${serverURL}/${Endpoint.Stats}`)
+  const rolled = ((await first.json()) as StatsRsp).contract
+  assert.equal(store.get(`contract:${todayUtc()}`), rolled)
+  store.set(`contract:${todayUtc()}`, 'surge') // as if rolled earlier
+  userId = 'someone-else'
+  const {run} = (await (
+    await post(Endpoint.Start, {mode: 'daily'})
+  ).json()) as View
+  assert.equal(run?.contract, 'surge')
+})
+
+test('a damaged saved contract falls back to a plain day', async () => {
+  store.set(`contract:${todayUtc()}`, 'nonsense')
+  const rsp = await fetch(`${serverURL}/${Endpoint.Stats}`)
+  assert.equal(((await rsp.json()) as StatsRsp).contract, 'standard')
+})
+
+test('an old post is a plain day and rolls nothing', async () => {
+  date = '2000-01-01'
+  const rsp = await fetch(`${serverURL}/${Endpoint.Stats}`)
+  assert.equal(((await rsp.json()) as StatsRsp).contract, 'standard')
+  assert.equal(store.has('contract:2000-01-01'), false)
+})
+
+test('a run carries the day contract, and stats announce it', async () => {
+  const rsp = await post(Endpoint.Start, {mode: 'daily'})
+  const {run} = (await rsp.json()) as View
+  const stats = await fetch(`${serverURL}/${Endpoint.Stats}`)
+  assert.equal(run?.contract, ((await stats.json()) as StatsRsp).contract)
 })
 
 test('404', async () => {

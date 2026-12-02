@@ -1,5 +1,6 @@
 import {
   type ChampionRsp,
+  CONTRACTS,
   ENTRANCE,
   Endpoint,
   FLOORS,
@@ -15,6 +16,7 @@ import {
   type SkinId,
   SYNDICATE_BONUS,
   SYNDICATE_TARGET,
+  toolPrice,
   type View,
 } from '../shared/api.ts'
 import {api} from './fetch.ts'
@@ -298,6 +300,10 @@ function renderHud(run: Run): void {
   el('floor').textContent = `Sector ${run.floor}/${FLOORS}`
   el('energy').textContent = `⚡ ${run.energy}${run.shield ? ' 🛡' : ''}`
   el('loot').textContent = points(run.loot)
+  const banner = el('contract')
+  const contract = CONTRACTS[run.contract]
+  banner.hidden = run.contract === 'standard'
+  banner.textContent = `${contract.label}: ${contract.note}`
   const flame = profile.streak ? `🔥${profile.streak} ` : ''
   const shield = profile.streakShield ? '(streak shield) ' : ''
   el('mode').textContent =
@@ -476,7 +482,8 @@ function renderButtons(run: Run): void {
     scanBtn.disabled = !run.scans
     actions.append(scanBtn)
     for (const item of Object.keys(ITEMS) as Item[]) {
-      const {label, price} = ITEMS[item]
+      const {label} = ITEMS[item]
+      const price = toolPrice(item, run.contract)
       const btn = button(`${label} • ${compact(price)}`, () => {
         void send(Endpoint.Buy, {mode, item})
       })

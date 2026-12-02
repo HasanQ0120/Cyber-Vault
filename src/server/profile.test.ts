@@ -50,6 +50,11 @@ test('10% of PTS plus 200 per sector; bonus waits for the goal', () => {
   assert.deepEqual(settle(p, {}, day(9)).due, {})
 })
 
+test('expedition log names a contract day', () => {
+  const log = expeditionLog({...escaped, contract: 'surge'}, 'hasan', day(2), 1)
+  assert.ok(log.includes('· DATA SURGE'))
+})
+
 test('expedition log has the result and no positions', () => {
   const log = expeditionLog({...escaped, log: '⬛💾🌀'}, 'hasan', day(2), 3)
   assert.equal(

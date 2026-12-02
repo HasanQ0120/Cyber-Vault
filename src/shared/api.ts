@@ -25,6 +25,21 @@ export const ITEMS = {
 } as const
 export type Item = keyof typeof ITEMS
 
+/** Today's rule twist. `standard` is the plain game, shown with no banner. */
+export const CONTRACTS = {
+  standard: {label: 'Standard Protocol', note: ''},
+  surge: {label: 'DATA SURGE', note: 'Data Nodes pay 2× PTS today'},
+  optics: {label: 'EXTRA OPTICS', note: '3 free scans in every sector'},
+  sale: {label: 'BLACK MARKET SALE', note: 'Field tools cost 50% less today'},
+  solar: {label: 'SOLAR BOOST', note: 'Start with 12 energy today'},
+} as const
+export type Contract = keyof typeof CONTRACTS
+
+export function toolPrice(item: Item, contract: Contract): number {
+  const {price} = ITEMS[item]
+  return contract === 'sale' ? price / 2 : price
+}
+
 /** Cosmetics only: paid with Tech Shards. */
 export const SKINS = {
   rookie: {kind: 'avatar', label: 'Rookie Ranger', price: 0, look: '#38bdf8'},
@@ -63,6 +78,7 @@ export type Bust = {distance: number; dropped: number}
 
 /** Everything the player is allowed to know about their run. */
 export type Run = {
+  contract: Contract
   floor: number
   pos: number
   door: number
@@ -130,7 +146,11 @@ export type Score = {
 export type LeaderboardRsp = {date: string; top: Score[]}
 export type ChampionRsp = {name: string; avatar: AvatarId; path: number[]}
 export type ShareRsp = {shared: true}
-export type StatsRsp = {players: number; topLoot: number}
+export type StatsRsp = {
+  players: number
+  topLoot: number
+  contract: Contract
+}
 
 /** Generic error detail for all responses. */
 export type ErrorRsp = {error: string; status: number}

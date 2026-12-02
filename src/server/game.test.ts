@@ -10,6 +10,7 @@ import {
   move,
   neighbours,
   newRun,
+  rollContract,
   scan,
   solve,
 } from './game.ts'
@@ -175,6 +176,69 @@ test('a Data Node scans its four neighbours, free and only once', () => {
   // Stepping off and back changes nothing.
   const back = move(move(run, [f, f, f], 45, 1) as Run, [f, f, f], 38, 1)
   assert.deepEqual(back?.scanned, run.scanned)
+})
+
+test('contract roll: standard share, and every twist can come up', () => {
+  // A small seeded generator keeps this test repeatable.
+  let seed = 12345
+  const random = (): number => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+    return seed / 2 ** 32
+  }
+  const counts: {[key: string]: number} = {}
+  const rolls = 20_000
+  for (let n = 0; n < rolls; n++) {
+    const contract = rollContract(random)
+    counts[contract] = (counts[contract] ?? 0) + 1
+  }
+  const standard = (counts.standard ?? 0) / rolls
+  assert.ok(standard > 0.37 && standard < 0.43, `standard share ${standard}`)
+  for (const name of ['surge', 'optics', 'sale', 'solar']) {
+    assert.ok((counts[name] ?? 0) > rolls * 0.12, name)
+  }
+})
+
+test('contract roll: edges of the dice', () => {
+  assert.equal(
+    rollContract(() => 0.39),
+    'standard',
+  )
+  assert.equal(
+    rollContract(() => 0.4),
+    'optics',
+  ) // 0.4 is not standard; the twist roll floor(0.4 × 4) = 1 is optics
+  assert.equal(
+    rollContract(() => 0.99),
+    'solar',
+  )
+  // Practice uses a 50% standard share.
+  assert.equal(
+    rollContract(() => 0.45, 0.5),
+    'standard',
+  )
+})
+
+test('DATA SURGE doubles Data Nodes, SOLAR BOOST gives 12 energy', () => {
+  const surge = newRun(floors, 0, 'surge')
+  assert.equal(walk(surge, 38).loot, 1000) // 500 × 2
+  assert.equal(newRun(floors, 0, 'solar').energy, 12)
+  assert.equal(newRun(floors, 0).energy, 10)
+})
+
+test('EXTRA OPTICS gives 3 scans, every sector', () => {
+  const run = newRun(floors, 0, 'optics')
+  assert.equal(run.scans, 3)
+  const door = walk(run, 38, 31, 24, 17, 10, 3)
+  assert.equal(goDeeper(door, floors)?.scans, 3)
+  assert.equal(newRun(floors, 0).scans, 2)
+})
+
+test('BLACK MARKET SALE halves tool prices', () => {
+  const run = {...newRun(floors, 0, 'sale'), loot: 800}
+  assert.equal(buy(run, 'scan')?.loot, 550) // 250
+  assert.equal(buy(run, 'cell')?.loot, 300) // 500
+  assert.equal(buy(run, 'shield')?.loot, 50) // 750
+  assert.equal(buy({...newRun(floors, 0), loot: 800}, 'shield'), undefined)
 })
 
 test('no floor 4', () => {

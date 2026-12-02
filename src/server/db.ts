@@ -1,15 +1,17 @@
 import {context, redis} from '@devvit/web/server'
-import type {
-  AvatarId,
-  ChampionRsp,
-  Ghosts,
-  Mode,
-  Pin,
-  Run,
-  Score,
-  TrailId,
+import {
+  type AvatarId,
+  type ChampionRsp,
+  CONTRACTS,
+  type Contract,
+  type Ghosts,
+  type Mode,
+  type Pin,
+  type Run,
+  type Score,
+  type TrailId,
 } from '../shared/api.ts'
-import {type Floor, makeFloors, newRun} from './game.ts'
+import {type Floor, makeFloors, newRun, rollContract} from './game.ts'
 import {
   daysBetween,
   endRun,
@@ -46,8 +48,8 @@ export function postDate(): string {
 // The version in a key is bumped when the stored shape changes.
 function gameKey(mode: Mode, userId: string): string {
   return mode === 'daily'
-    ? `run:4:${postDate()}:${userId}`
-    : `practice:4:${userId}`
+    ? `run:5:${postDate()}:${userId}`
+    : `practice:5:${userId}`
 }
 const shardsKey = (userId: string): string => `shards:${userId}`
 const boardKey = (): string => `lb:${postDate()}`
@@ -59,6 +61,27 @@ const ghostKey = (floor: number): string => `ghost:${postDate()}:${floor}`
 
 function expiry(mode: Mode): Date {
   return new Date(Date.now() + TTL_MS[mode])
+}
+
+/**
+ * The day's contract: rolled once when anyone first needs it, then saved, so
+ * nobody can look ahead and it never changes during the day.
+ */
+export async function dbDailyContract(): Promise<Contract> {
+  const key = `contract:${postDate()}`
+  let saved = await redis.get(key)
+  // An old post never gets a fresh roll; it is shown as a plain day.
+  if (!saved && postDate() === today()) {
+    // NX: if two players race, only one roll is kept.
+    await redis.set(key, rollContract(), {
+      nx: true,
+      expiration: expiry('daily'),
+    })
+    saved = await redis.get(key)
+  }
+  return saved && Object.hasOwn(CONTRACTS, saved)
+    ? (saved as Contract)
+    : 'standard'
 }
 
 /** The one shared vault for today; the first caller creates it. */
@@ -86,7 +109,10 @@ export async function dbGetGame(
 
 export async function dbStartGame(mode: Mode, userId: string): Promise<void> {
   const floors = mode === 'daily' ? await dailyFloors() : makeFloors()
-  const game: Game = {floors, run: newRun(floors, Date.now())}
+  // Daily: the post's date picks the contract. Practice: random.
+  const contract =
+    mode === 'daily' ? await dbDailyContract() : rollContract(Math.random, 0.5)
+  const game: Game = {floors, run: newRun(floors, Date.now(), contract)}
   await redis.set(gameKey(mode, userId), JSON.stringify(game), {
     // A daily run is never overwritten; practice always restarts.
     nx: mode === 'daily',

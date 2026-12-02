@@ -1,5 +1,6 @@
 // Pure game rules. No Reddit or Redis imports so they test directly.
 import {
+  type Contract,
   ENTRANCE,
   FLOORS,
   ITEMS,
@@ -9,6 +10,7 @@ import {
   type Seen,
   SIZE,
   type Tile,
+  toolPrice,
 } from '../shared/api.ts'
 
 export type Floor = {
@@ -20,6 +22,7 @@ export type Floor = {
 const LASERS = [6, 9, 12]
 const GOLD = 6
 const START_ENERGY = 10
+const MODIFIERS = ['surge', 'optics', 'sale', 'solar'] as const
 const DOOR_BONUS_ENERGY = 8
 // The fewest moves anyone can start a sector with.
 const SOLVE_BUDGET = 8
@@ -176,13 +179,13 @@ function see(floor: Floor, i: number, tile: Tile): Seen {
 }
 
 /** Per-floor part of a run, shared by the first floor and every deeper one. */
-function enter(floor: Floor, number: number) {
+function enter(floor: Floor, number: number, contract: Contract) {
   return {
     floor: number,
     pos: ENTRANCE,
     door: floor.door,
     streak: 0,
-    scans: SCANS,
+    scans: contract === 'optics' ? SCANS + 1 : SCANS,
     cellUsed: false,
     scanned: {},
     gold: floor.gold,
@@ -191,10 +194,15 @@ function enter(floor: Floor, number: number) {
   }
 }
 
-export function newRun(floors: Floor[], now: number): Run {
+export function newRun(
+  floors: Floor[],
+  now: number,
+  contract: Contract = 'standard',
+): Run {
   return {
-    ...enter(floors[0] as Floor, 1),
-    energy: START_ENERGY,
+    ...enter(floors[0] as Floor, 1, contract),
+    contract,
+    energy: contract === 'solar' ? START_ENERGY + 2 : START_ENERGY,
     loot: 0,
     shield: false,
     log: '',
@@ -242,7 +250,8 @@ export function move(
     seen: {...run.seen, [to]: visited ?? see(floor, to, tile)},
     path: [...run.path, run.floor * 100 + to],
   }
-  next.loot += 500 * run.floor * next.streak
+  next.loot +=
+    500 * run.floor * next.streak * (run.contract === 'surge' ? 2 : 1)
   // The first Data Node pulse marks its four neighbours: hazard or clear.
   if (fresh === 'gold') {
     for (const n of neighbours(to)) {
@@ -291,7 +300,7 @@ export function scan(run: Run, floors: Floor[], at: number): Run | undefined {
 
 export function buy(run: Run, item: Item): Run | undefined {
   if (!Object.hasOwn(ITEMS, item) || run.status !== 'active') return
-  const {price} = ITEMS[item]
+  const price = toolPrice(item, run.contract)
   if (run.loot < price) return
   const paid = {...run, loot: run.loot - price}
   if (item === 'scan') return {...paid, scans: run.scans + 1}
@@ -313,7 +322,16 @@ export function goDeeper(run: Run, floors: Floor[]): Run | undefined {
   if (run.status !== 'door' || !floor) return
   return {
     ...run,
-    ...enter(floor, run.floor + 1),
+    ...enter(floor, run.floor + 1, run.contract),
     path: [...run.path, (run.floor + 1) * 100 + ENTRANCE],
   }
+}
+
+/** Roll a contract: `standardShare` of rolls are standard, the rest one twist. */
+export function rollContract(
+  random = Math.random,
+  standardShare = 0.4,
+): Contract {
+  if (random() < standardShare) return 'standard'
+  return MODIFIERS[Math.floor(random() * MODIFIERS.length)] as Contract
 }

@@ -29,6 +29,7 @@ import {
   dbChampion,
   dbClaim,
   dbCountPlayer,
+  dbDailyContract,
   dbGetGame,
   dbGetProfile,
   dbGhosts,
@@ -140,6 +141,7 @@ async function route(
         rsp = {
           players: await dbPlayerCount(),
           topLoot: (await dbTopScores())[0]?.loot ?? 0,
+          contract: await dbDailyContract(),
         }
         break
       case Endpoint.OnDailyVault:

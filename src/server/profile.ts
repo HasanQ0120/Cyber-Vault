@@ -1,5 +1,6 @@
 // Pure rules for what outlives a run: shards, gear, streak, expedition log.
 import {
+  CONTRACTS,
   type Profile,
   type Run,
   SHARD_RATE,
@@ -118,5 +119,7 @@ export function expeditionLog(
   const seconds = Math.round(((run.endedAt ?? 0) - run.startedAt) / 1000)
   const flame = streak > 1 ? ` 🔥${streak}` : ''
   const number = daysBetween(FIRST_DAY, date) + 1
-  return `[Expedition #${number}] u/${name}${flame} — ${result} in ${seconds}s\n\n${run.log}`
+  const contract =
+    run.contract === 'standard' ? '' : ` · ${CONTRACTS[run.contract].label}`
+  return `[Expedition #${number}] u/${name}${flame} — ${result} in ${seconds}s${contract}\n\n${run.log}`
 }
