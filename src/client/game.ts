@@ -188,13 +188,13 @@ function showBoard(show: boolean): void {
 }
 
 /** 👑 + title for a top-3 place; the colour comes from the CSS class. */
-function crownPill(rank: CrownRank): HTMLElement {
+function crownPill(rank: CrownRank, short = false): HTMLElement {
   const pill = document.createElement('span')
   pill.className = `crown-pill crown-${rank}`
   const emoji = document.createElement('span')
   emoji.className = 'crown-emoji'
   emoji.textContent = '👑'
-  pill.append(emoji, `#${rank} ${CROWNS[rank]}`)
+  pill.append(emoji, short ? CROWNS[rank] : `#${rank} ${CROWNS[rank]}`)
   return pill
 }
 
@@ -228,12 +228,12 @@ function scoreCard(
   names.className = 'names'
   names.append(name)
   const bits = [
-    score.streak > 0 && `🔥 ${score.streak}-day streak`,
+    score.streak > 0 && `🔥 ${score.streak}d`,
     score.pioneer && '⭐ Pioneer',
   ].filter(Boolean)
   const sub = document.createElement('span')
   sub.className = 'sub-line'
-  if (rank <= 3) sub.append(crownPill(rank as CrownRank))
+  if (rank <= 3) sub.append(crownPill(rank as CrownRank, true))
   if (bits.length) {
     const flame = document.createElement('span')
     flame.className = 'flame'
