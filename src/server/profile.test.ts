@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {test} from 'node:test'
-import type {Run} from '../shared/api.ts'
+import {type Run, SKINS, type SkinId} from '../shared/api.ts'
 import {makeFloors, newRun} from './game.ts'
 import {
   endRun,
@@ -9,10 +9,11 @@ import {
   publicProfile,
   type Stored,
   settle,
+  useSkin,
 } from './profile.ts'
 
 const base = newRun(makeFloors(), 0)
-const escaped: Run = {...base, status: 'escaped', loot: 1000, endedAt: 34_000}
+const escaped: Run = {...base, status: 'escaped', loot: 1000, playMs: 34_000}
 const busted: Run = {...base, status: 'busted'}
 const day = (n: number) => `2026-12-${String(n).padStart(2, '0')}`
 
@@ -61,4 +62,27 @@ test('expedition log has the result and no positions', () => {
     log,
     '[Expedition #2] u/hasan 🔥3 — EXTRACTED Sector 1 (1,000 PTS) in 34s\n\n⬛💾🌀',
   )
+})
+
+test('catalog: 6 avatars, 4 trails, 4 calling cards, at the set prices', () => {
+  const prices = (kind: string): number[] =>
+    Object.values(SKINS)
+      .filter(skin => skin.kind === kind)
+      .map(skin => skin.price)
+  assert.deepEqual(prices('avatar'), [0, 1000, 3000, 7500, 12_000, 25_000])
+  assert.deepEqual(prices('trail'), [0, 500, 1500, 3500])
+  assert.deepEqual(prices('card'), [0, 750, 2000, 5000])
+})
+
+test('calling cards are bought and worn like other gear', () => {
+  const start = {...newProfile(), shards: 800}
+  assert.equal(start.card, 'grid')
+  assert.ok(start.owned.includes('grid'))
+  const bought = useSkin(start, 'matrix')
+  assert.equal(bought?.card, 'matrix')
+  assert.equal(bought?.shards, 50)
+  assert.equal(useSkin(start, 'apex'), undefined) // 5,000 is out of reach
+  assert.equal(useSkin(start, 'nonsense' as SkinId), undefined)
+  // Wearing another kind does not change the card.
+  assert.equal(useSkin(start, 'cyan')?.card, 'grid')
 })

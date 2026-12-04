@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import {createServer} from 'node:http'
 import type {AddressInfo, Server} from 'node:net'
 import {after, before, beforeEach, test} from 'node:test'
-import {type Context, runWithContext} from '@devvit/web/server'
+import {type Context, reddit, runWithContext} from '@devvit/web/server'
 import {
   Endpoint,
   type LeaderboardRsp,
@@ -20,7 +20,12 @@ let date: string | undefined
 before(async () => {
   installFakeRedis()
   server = createServer(async (req, rsp) => {
-    const context = {userId, username: userId, postData: date && {date}}
+    const context = {
+      userId,
+      username: userId,
+      postId: 't3_test',
+      postData: date && {date},
+    }
     await runWithContext(context as unknown as Context, () => onReq(req, rsp))
   })
   await new Promise<void>(resolve => {
@@ -112,6 +117,7 @@ test('leaderboard ranks escapes by loot', async () => {
   const {top, you} = (await rsp.json()) as LeaderboardRsp
   assert.equal(you, 'rich') // the viewer, so the client can highlight them
   assert.equal(top[0]?.avatar, 'rookie')
+  assert.equal(top[0]?.card, 'grid')
   assert.deepEqual(
     top.map(s => [s.name, s.loot, s.seconds]),
     [
@@ -322,6 +328,52 @@ test('a run carries the day contract, and stats announce it', async () => {
   const {run} = (await rsp.json()) as View
   const stats = await fetch(`${serverURL}/${Endpoint.Stats}`)
   assert.equal(run?.contract, ((await stats.json()) as StatsRsp).contract)
+})
+
+test('the expedition log: only after the run, once, even after a bust', async () => {
+  const comments: string[] = []
+  reddit.submitComment = (async (options: {text?: string}) => {
+    comments.push(options.text ?? '')
+  }) as unknown as typeof reddit.submitComment
+  const share = () => post(Endpoint.Share, {})
+  await post(Endpoint.Start, {mode: 'daily'})
+  const early = await share()
+  assert.equal(early.status, 409)
+  assert.equal(
+    ((await early.json()) as {error: string}).error,
+    'finish today’s expedition first',
+  )
+  for (const [key, json] of store) {
+    if (!key.startsWith('run:')) continue
+    const game = JSON.parse(json)
+    Object.assign(game.run, {
+      status: 'busted',
+      endedAt: game.run.startedAt + 5000,
+    })
+    store.set(key, JSON.stringify(game))
+  }
+  assert.equal((await share()).status, 200) // a lost run can be posted too
+  assert.match(comments[0] ?? '', /SIGNAL LOST in Sector 1/)
+  const again = await share()
+  assert.equal(again.status, 409)
+  assert.equal(
+    ((await again.json()) as {error: string}).error,
+    'already posted today',
+  )
+  assert.equal(comments.length, 1)
+})
+
+test('play time ignores long pauses', async () => {
+  await post(Endpoint.Start, {mode: 'daily'})
+  for (const [key, json] of store) {
+    if (!key.startsWith('run:')) continue
+    const game = JSON.parse(json)
+    game.run.lastAt = Date.now() - 3_600_000 // walked away for an hour
+    store.set(key, JSON.stringify(game))
+  }
+  const rsp = await post(Endpoint.Move, {mode: 'daily', to: 38})
+  const {run} = (await rsp.json()) as View
+  assert.equal(run?.playMs, 30_000) // capped, not 3,600,000
 })
 
 test('404', async () => {

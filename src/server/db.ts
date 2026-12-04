@@ -1,6 +1,7 @@
 import {context, redis} from '@devvit/web/server'
 import {
   type AvatarId,
+  type CardId,
   type ChampionRsp,
   CONTRACTS,
   type Contract,
@@ -35,6 +36,7 @@ type Meta = {
   streak: number
   trail: TrailId
   avatar: AvatarId
+  card: CardId
   path: number[]
   pioneer: boolean
 }
@@ -133,7 +135,12 @@ export async function dbStartGame(mode: Mode, userId: string): Promise<void> {
 
 async function readProfile(userId: string): Promise<Stored> {
   const json = await redis.get(shardsKey(userId))
-  return json ? {...newProfile(), ...JSON.parse(json)} : newProfile()
+  const base = newProfile()
+  if (!json) return base
+  const saved = JSON.parse(json)
+  // Older saves lack newer free items: keep them owned.
+  const owned = [...new Set([...base.owned, ...(saved.owned ?? [])])]
+  return {...base, ...saved, owned}
 }
 
 /**
@@ -151,11 +158,12 @@ export async function dbUpdateRun(
   const tx = await redis.watch(key, shardsKey(userId))
   const json = await redis.get(key)
   const game: Game | undefined = json ? JSON.parse(json) : undefined
-  const changed = game && change(game)
-  if (!game || !changed) {
+  const next = game && change(game)
+  if (!game || !next) {
     await tx.unwatch()
     return
   }
+  const changed = stamp(game.run, next)
   const ended =
     mode === 'daily' &&
     (changed.status === 'escaped' || changed.status === 'busted') &&
@@ -175,7 +183,7 @@ export async function dbUpdateRun(
   if (profile) await tx.set(shardsKey(userId), JSON.stringify(profile))
   const {username} = context
   if (profile && run.status === 'escaped' && username) {
-    const seconds = Math.round(((run.endedAt ?? 0) - run.startedAt) / 1000)
+    const seconds = Math.round(run.playMs / 1000)
     await tx.zAdd(boardKey(), {
       member: username,
       score:
@@ -188,6 +196,7 @@ export async function dbUpdateRun(
       streak: profile.streak,
       trail: profile.trail,
       avatar: profile.avatar,
+      card: profile.card,
       path: run.path,
       pioneer: !!run.pioneer,
     }
@@ -203,6 +212,16 @@ export async function dbUpdateRun(
   if (profile)
     await recordGhosts(run, userId, profile.trail).catch(console.error)
   return {before: game.run, run}
+}
+
+const IDLE_CAP_MS = 30_000 // thinking longer than this between moves is not counted
+
+/** Add the time since the last action, counting at most IDLE_CAP_MS of it. */
+function stamp(before: Run, after: Run): Run {
+  const now = Date.now()
+  const gap = Math.max(0, now - (before.lastAt ?? before.startedAt))
+  const playMs = (before.playMs ?? 0) + Math.min(gap, IDLE_CAP_MS)
+  return {...after, playMs, lastAt: now}
 }
 
 /**
@@ -385,6 +404,7 @@ function toScore(name: string, score: number, meta?: Meta): Score {
     streak: meta?.streak ?? 0,
     trail: meta?.trail ?? 'cyan',
     avatar: meta?.avatar ?? 'rookie',
+    card: meta?.card ?? 'grid',
     pioneer: meta?.pioneer ?? false,
   }
 }

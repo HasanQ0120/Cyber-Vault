@@ -251,7 +251,12 @@ async function routeShare(): Promise<ShareRsp | ErrorRsp> {
   const {userId, username, postId} = context
   if (!userId || !username || !postId) return LOGIN
   const run = (await dbGetGame('daily', userId))?.run
-  if (!isOver(run) || !(await dbClaim('shared', userId))) return REFUSED
+  if (!isOver(run)) {
+    return {error: 'finish today’s expedition first', status: 409}
+  }
+  if (!(await dbClaim('shared', userId))) {
+    return {error: 'already posted today', status: 409}
+  }
   try {
     const {streak} = publicProfile(await dbGetProfile(userId), today())
     await reddit.submitComment({

@@ -10,12 +10,14 @@ import {
   type LeaderboardRsp,
   type Mode,
   PIN_MESSAGES,
+  type Profile,
   type Run,
   type Score,
   type ShareRsp,
   SIZE,
   SKINS,
   type SkinId,
+  type SkinKind,
   SYNDICATE_BONUS,
   SYNDICATE_TARGET,
   toolPrice,
@@ -163,7 +165,12 @@ function scoreCard(
   you: string | null,
 ): HTMLElement {
   const card = document.createElement('li')
-  card.className = ['card', rank === 1 && 'champ', score.name === you && 'you']
+  card.className = [
+    'card',
+    rank === 1 && 'champ',
+    `card-${score.card}`,
+    score.name === you && 'you',
+  ]
     .filter(Boolean)
     .join(' ')
   const badge = document.createElement('span')
@@ -303,6 +310,12 @@ async function share(btn: HTMLButtonElement): Promise<void> {
     btn.textContent = 'Posted ✓'
     if (view) view.shared = true
   } catch (err) {
+    // Already posted (say, in another tab): show it as done, not as a failure.
+    if (err instanceof Error && err.message === 'already posted today') {
+      btn.textContent = 'Posted ✓'
+      if (view) view.shared = true
+      return
+    }
     btn.disabled = false
     showError(err)
   }
@@ -339,45 +352,86 @@ function renderPins(): void {
   el('pins').replaceChildren(...rows)
 }
 
+const SHOP_TABS: {kind: SkinKind; label: string}[] = [
+  {kind: 'avatar', label: 'Avatars'},
+  {kind: 'trail', label: 'Trails'},
+  {kind: 'card', label: 'Calling Cards'},
+]
+let shopTab: SkinKind = 'avatar'
+
+/** Large preview: the avatar, a glowing trail, or a miniature leaderboard row. */
+function skinPreview(id: SkinId): HTMLElement {
+  const skin = SKINS[id]
+  const box = document.createElement('span')
+  box.style.setProperty('--c', skin.look)
+  if (skin.kind === 'avatar') {
+    box.className = 'pv-avatar'
+    box.innerHTML = icons.scout(skin.look)
+  } else if (skin.kind === 'trail') {
+    box.className = 'pv-trail'
+    box.innerHTML = '<i></i><i></i><i></i>'
+  } else {
+    box.className = `pv-card card card-${id}`
+    box.innerHTML =
+      '<span class="rank pill">#1</span><span class="name">u/you</span><span class="pts">16,000</span>'
+  }
+  return box
+}
+
+function skinItem(id: SkinId, profile: Profile): HTMLElement {
+  const skin = SKINS[id]
+  const owned = profile.owned.includes(id)
+  const worn =
+    profile.avatar === id || profile.trail === id || profile.card === id
+  const affordable = profile.shards >= skin.price
+  const state = worn
+    ? 'equipped'
+    : owned
+      ? 'owned'
+      : affordable
+        ? 'afford'
+        : 'locked'
+  const price = skin.price.toLocaleString('en-US')
+  const label = {
+    equipped: '✓ Equipped',
+    owned: 'Equip',
+    afford: `Buy • ${price} ⚡`,
+    locked: `${price} ⚡`,
+  }[state]
+  const act = button(label, () => {
+    void send(Endpoint.Skin, {mode, skin: id}).then(renderGear)
+  })
+  act.className = 'act'
+  act.disabled = state === 'equipped' || state === 'locked'
+  const name = document.createElement('span')
+  name.className = 'item-name'
+  name.textContent = skin.label
+  const item = document.createElement('div')
+  item.className = `item ${state}`
+  item.append(skinPreview(id), name, act)
+  return item
+}
+
 function renderGear(): void {
   if (!view) return
   const {profile} = view
-  el('shards').textContent = `Tech Shards: ${shards(profile.shards)}`
-  const row = (id: SkinId): HTMLButtonElement => {
-    const skin = SKINS[id]
-    const owned = profile.owned.includes(id)
-    const worn = profile.avatar === id || profile.trail === id
-    const state = worn
-      ? '✓ wearing'
-      : owned
-        ? 'tap to wear'
-        : `buy ${shards(skin.price)}`
-    const btn = button('', () => {
-      void send(Endpoint.Skin, {mode, skin: id}).then(renderGear)
-    })
-    const icon = document.createElement('span')
-    icon.className = 'icon'
-    icon.innerHTML =
-      skin.kind === 'avatar'
-        ? icons.scout(skin.look)
-        : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${skin.look}" stroke="#07152b" stroke-width="2"/></svg>`
-    btn.replaceChildren(icon, `${skin.label}: ${state}`)
-    btn.classList.toggle('worn', worn)
-    btn.disabled = worn || (!owned && profile.shards < skin.price)
-    return btn
-  }
-  const group = (title: string, kind: 'avatar' | 'trail'): HTMLElement[] => {
-    const heading = document.createElement('h3')
-    heading.textContent = title
-    const ids = (Object.keys(SKINS) as SkinId[]).filter(
-      id => SKINS[id].kind === kind,
-    )
-    return [heading, ...ids.map(row)]
-  }
-  el('skins').replaceChildren(
-    ...group('Avatar: your explorer', 'avatar'),
-    ...group('Trail color: the dot you leave on the board', 'trail'),
+  el('shards').textContent = shards(profile.shards)
+  el('tabs').replaceChildren(
+    ...SHOP_TABS.map(({kind, label}) => {
+      const tab = button(label, () => {
+        shopTab = kind
+        renderGear()
+        el('tabs').querySelector<HTMLElement>('[aria-selected="true"]')?.focus()
+      })
+      tab.setAttribute('role', 'tab')
+      tab.setAttribute('aria-selected', `${kind === shopTab}`)
+      return tab
+    }),
   )
+  const ids = (Object.keys(SKINS) as SkinId[]).filter(
+    id => SKINS[id].kind === shopTab,
+  )
+  el('skins').replaceChildren(...ids.map(id => skinItem(id, profile)))
 }
 
 function renderHud(run: Run): void {

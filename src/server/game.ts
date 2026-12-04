@@ -211,6 +211,8 @@ export function newRun(
     log: '',
     path: [100 + ENTRANCE],
     startedAt: now,
+    playMs: 0,
+    lastAt: now,
   }
 }
 

@@ -60,15 +60,41 @@ export const SKINS = {
     price: 7500,
     look: '#a78bfa',
   },
+  walker: {
+    kind: 'avatar',
+    label: 'Void Walker',
+    price: 12_000,
+    look: '#fb7185',
+  },
+  prime: {
+    kind: 'avatar',
+    label: 'Syndicate Prime',
+    price: 25_000,
+    look: '#f8fafc',
+  },
   cyan: {kind: 'trail', label: 'Cyan', price: 0, look: '#4cc9f0'},
   emerald: {kind: 'trail', label: 'Emerald', price: 500, look: '#2dd881'},
   gold: {kind: 'trail', label: 'Solar Gold', price: 1500, look: '#ffd166'},
+  crimson: {
+    kind: 'trail',
+    label: 'Crimson Pulse',
+    price: 3500,
+    look: '#f43f5e',
+  },
+  // Calling cards style the player's row on the leaderboard; `look` is the accent.
+  grid: {kind: 'card', label: 'Standard Grid', price: 0, look: '#38bdf8'},
+  matrix: {kind: 'card', label: 'Emerald Matrix', price: 750, look: '#34d399'},
+  flare: {kind: 'card', label: 'Solar Flare', price: 2000, look: '#fb923c'},
+  apex: {kind: 'card', label: 'Apex Obsidian', price: 5000, look: '#a78bfa'},
 } as const
 export type SkinId = keyof typeof SKINS
-export type AvatarId = {
-  [K in SkinId]: (typeof SKINS)[K]['kind'] extends 'avatar' ? K : never
+export type SkinKind = (typeof SKINS)[SkinId]['kind']
+type IdsOf<K extends SkinKind> = {
+  [I in SkinId]: (typeof SKINS)[I]['kind'] extends K ? I : never
 }[SkinId]
-export type TrailId = Exclude<SkinId, AvatarId>
+export type AvatarId = IdsOf<'avatar'>
+export type TrailId = IdsOf<'trail'>
+export type CardId = IdsOf<'card'>
 
 export type Mode = 'daily' | 'practice'
 export type Tile = 'safe' | 'gold' | 'laser'
@@ -108,6 +134,9 @@ export type Run = {
   /** Every position as floor * 100 + tile, for replays. */
   path: number[]
   startedAt: number
+  /** Active play time: pauses over 30 seconds count as 30. */
+  playMs: number
+  lastAt: number
   endedAt?: number
   bust?: Bust
 }
@@ -125,6 +154,7 @@ export type Profile = {
   owned: SkinId[]
   avatar: AvatarId
   trail: TrailId
+  card: CardId
   streak: number
   streakShield: boolean
 }
@@ -153,6 +183,7 @@ export type Score = {
   streak: number
   trail: TrailId
   avatar: AvatarId
+  card: CardId
   pioneer: boolean
 }
 export type LeaderboardRsp = {

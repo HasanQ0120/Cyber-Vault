@@ -24,9 +24,10 @@ export type Stored = Profile & {
 export function newProfile(): Stored {
   return {
     shards: 0,
-    owned: ['rookie', 'cyan'],
+    owned: ['rookie', 'cyan', 'grid'],
     avatar: 'rookie',
     trail: 'cyan',
+    card: 'grid',
     streak: 0,
     streakShield: false,
     lastDay: '',
@@ -100,9 +101,9 @@ export function useSkin(p: Stored, id: SkinId): Stored | undefined {
     shards: owned ? p.shards : p.shards - skin.price,
     owned: owned ? p.owned : [...p.owned, id],
   }
-  return skin.kind === 'avatar'
-    ? {...next, avatar: id as Stored['avatar']}
-    : {...next, trail: id as Stored['trail']}
+  if (skin.kind === 'avatar') return {...next, avatar: id as Stored['avatar']}
+  if (skin.kind === 'trail') return {...next, trail: id as Stored['trail']}
+  return {...next, card: id as Stored['card']}
 }
 
 /** Spoiler-free: outcomes in order, never directions. */
@@ -116,7 +117,7 @@ export function expeditionLog(
     run.status === 'escaped'
       ? `EXTRACTED Sector ${run.floor} (${run.loot.toLocaleString('en-US')} PTS)`
       : `SIGNAL LOST in Sector ${run.floor}`
-  const seconds = Math.round(((run.endedAt ?? 0) - run.startedAt) / 1000)
+  const seconds = Math.round(run.playMs / 1000)
   const flame = streak > 1 ? ` 🔥${streak}` : ''
   const number = daysBetween(FIRST_DAY, date) + 1
   const contract =
