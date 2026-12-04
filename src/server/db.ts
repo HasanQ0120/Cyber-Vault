@@ -30,6 +30,8 @@ import {
 const DAY_MS = 24 * 60 * 60 * 1000
 const TTL_MS = {daily: 7 * DAY_MS, practice: 60 * 60 * 1000}
 const DAY_TTL_S = TTL_MS.daily / 1000
+// A profile is kept while the player keeps playing: each save renews it.
+const PROFILE_TTL_MS = 365 * DAY_MS
 
 export type Game = {floors: Floor[]; run: Run}
 type Meta = {
@@ -71,6 +73,8 @@ const ghostPoolKey = (floor: number): string =>
 const pickKey = (floor: number, userId: string): string =>
   `ghostpick:${postDate()}:${floor}:${userId}`
 const pioneerKey = (): string => `pioneers:${postDate()}`
+
+const profileExpiry = (): Date => new Date(Date.now() + PROFILE_TTL_MS)
 
 function expiry(mode: Mode): Date {
   return new Date(Date.now() + TTL_MS[mode])
@@ -170,7 +174,7 @@ export async function dbUpdateRun(
     game.run.status !== changed.status
   const run =
     ended && changed.status === 'escaped'
-      ? await withPioneerBonus(changed)
+      ? await withPioneerBonus(changed, userId)
       : changed
   const profile = ended
     ? endRun(await readProfile(userId), run, postDate())
@@ -180,10 +184,14 @@ export async function dbUpdateRun(
   await tx.set(key, JSON.stringify({floors: game.floors, run}), {
     expiration: expiry(mode),
   })
-  if (profile) await tx.set(shardsKey(userId), JSON.stringify(profile))
+  if (profile) {
+    await tx.set(shardsKey(userId), JSON.stringify(profile), {
+      expiration: profileExpiry(),
+    })
+  }
   const {username} = context
   if (profile && run.status === 'escaped' && username) {
-    const seconds = Math.round(run.playMs / 1000)
+    const seconds = Math.round((run.playMs ?? 0) / 1000)
     await tx.zAdd(boardKey(), {
       member: username,
       score:
@@ -225,14 +233,18 @@ function stamp(before: Run, after: Run): Run {
 }
 
 /**
- * The first PIONEERS daily extractions get a bonus.
- * shortcut: the slot is counted before the run is saved, so a request that then
- * loses a race wastes one; fine for a bonus, switch to a watched counter if not.
+ * The first PIONEERS daily extractions get a bonus. A player holds at most one
+ * slot however many requests they send, so nobody can burn slots by spamming.
+ * The rank is saved, so a retried request gets the same answer.
  */
-async function withPioneerBonus(run: Run): Promise<Run> {
-  const used = await redis.incrBy(pioneerKey(), 1)
-  await redis.expire(pioneerKey(), DAY_TTL_S)
-  if (used > PIONEERS) return run
+async function withPioneerBonus(run: Run, userId: string): Promise<Run> {
+  const key = pioneerKey()
+  if ((await redis.hSetNX(key, userId, '0')) === 1) {
+    await redis.hSet(key, {[userId]: `${await redis.hLen(key)}`})
+    await redis.expire(key, DAY_TTL_S)
+  }
+  const rank = Number(await redis.hGet(key, userId))
+  if (!(rank >= 1 && rank <= PIONEERS)) return run
   return {
     ...run,
     loot: Math.round(run.loot * (1 + PIONEER_BONUS)),
@@ -241,7 +253,7 @@ async function withPioneerBonus(run: Run): Promise<Run> {
 }
 
 export async function dbPioneersLeft(): Promise<number> {
-  return Math.max(0, PIONEERS - Number((await redis.get(pioneerKey())) ?? 0))
+  return Math.max(0, PIONEERS - (await redis.hLen(pioneerKey())))
 }
 
 /** Change a profile atomically. Undefined means refused or lost the race. */
@@ -256,7 +268,9 @@ export async function dbUpdateProfile(
     return
   }
   await tx.multi()
-  await tx.set(shardsKey(userId), JSON.stringify(next))
+  await tx.set(shardsKey(userId), JSON.stringify(next), {
+    expiration: profileExpiry(),
+  })
   const done = await tx.exec()
   return done?.length ? next : undefined
 }

@@ -20,7 +20,11 @@
   "server": {},
   "permissions": {
     "redis": true,
-    "reddit": {"asUser": ["SUBMIT_COMMENT"]}
+    "reddit": {
+      "asUser": [
+        "SUBMIT_COMMENT"
+      ]
+    }
   },
   "scheduler": {
     "tasks": {
@@ -45,5 +49,8 @@
   },
   "scripts": {
     "dev": "npm run watch"
+  },
+  "dev": {
+    "subreddit": "vault_heist_daily_dev"
   }
 }

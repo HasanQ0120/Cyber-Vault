@@ -104,7 +104,11 @@ export type Status = 'active' | 'door' | 'escaped' | 'busted'
 export type Seen = {tile: Tile; near: number}
 
 /** What a bust left behind. Never includes hazard positions. */
-export type Bust = {distance: number; dropped: number}
+export type Bust = {
+  distance: number
+  dropped: number
+  reason: 'hazard' | 'energy'
+}
 
 /** Everything the player is allowed to know about their run. */
 export type Run = {

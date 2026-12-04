@@ -9,7 +9,7 @@ import {
 import {api} from './fetch.ts'
 import {icons} from './icons.ts'
 
-const REFRESH_MS = 15_000
+const REFRESH_MS = 60_000 // thousands of feed viewers: keep Redis load low
 
 const el = (id: string): HTMLElement =>
   document.getElementById(id) as HTMLElement
@@ -57,6 +57,10 @@ async function showStats(): Promise<void> {
 }
 
 void showStats()
+// Nothing is fetched while the card is off screen; coming back refreshes at once.
 setInterval(() => {
   if (!document.hidden) void showStats()
 }, REFRESH_MS)
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) void showStats()
+})

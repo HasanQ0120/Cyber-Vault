@@ -9,7 +9,13 @@ import {
   type StatsRsp,
   type View,
 } from '../shared/api.ts'
-import {clearRedis, installFakeRedis, scores, store} from '../test/fakeRedis.ts'
+import {
+  clearRedis,
+  hashes,
+  installFakeRedis,
+  scores,
+  store,
+} from '../test/fakeRedis.ts'
 import {onReq} from './server.ts'
 
 let server: Server
@@ -38,7 +44,11 @@ after(() => void server.close())
 
 beforeEach(() => {
   clearRedis()
-  store.set(`pioneers:${todayUtc()}`, '100') // slots used up unless a test resets it
+  // All 100 slots taken, unless a test resets them.
+  hashes.set(
+    `pioneers:${todayUtc()}`,
+    new Map(Array.from({length: 100}, (_, n) => [`taken${n}`, `${n + 1}`])),
+  )
   userId = 't2_123'
   date = undefined
 })
@@ -250,7 +260,7 @@ test('a hazard marker is sent as a zone centre', async () => {
 })
 
 test('the first 100 extractions get +15%, the 101st does not', async () => {
-  store.set(`pioneers:${todayUtc()}`, '0')
+  hashes.delete(`pioneers:${todayUtc()}`)
   for (let n = 0; n < 101; n++) await cashOutAs(`p${n}`, 1000)
   assert.equal((await state('p0')).run?.loot, 1150)
   assert.equal((await state('p0')).run?.pioneer, true)

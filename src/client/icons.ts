@@ -25,6 +25,15 @@ export const icons = {
   hazard: svg(
     '<path d="M12 2c.8 4.3 5.5 6.2 5.5 11.2a5.5 5.5 0 0 1-11 0c0-2.2 1-3.6 2.2-4.6.1 2 1 3 2.2 3.2C10.200 8.600 10.600 5.200 12 2z" fill="#f87171"/>',
   ),
+  bolt: svg('<path d="M13 2L5 13h6l-1 9 8-12h-6z" fill="#fbbf24"/>'),
+  /** EMP shield. */
+  shield: svg(
+    '<path d="M12 2l8 3v6c0 5-3.500 9-8 11-4.500-2-8-6-8-11V5z" fill="#38bdf8" stroke="#07152b" stroke-width="1" stroke-linejoin="round"/>',
+  ),
+  /** Daily-streak flame. */
+  streak: svg(
+    '<path d="M12 2c.8 4.3 5.5 6.2 5.5 11.2a5.5 5.5 0 0 1-11 0c0-2.2 1-3.6 2.2-4.6.1 2 1 3 2.2 3.2C10.200 8.600 10.600 5.200 12 2z" fill="#fb923c"/>',
+  ),
   /** Scan target; takes its colour from the tile. */
   crosshair: svg(
     `<circle cx="12" cy="12" r="6.5" ${stroke}/><path d="M12 2v5M12 17v5M2 12h5M17 12h5" ${stroke} stroke-linecap="round"/>`,

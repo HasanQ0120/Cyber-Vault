@@ -160,7 +160,11 @@ test('shield absorbs one laser, even a lethal one', () => {
 
 test('a bust records how close it was and what was dropped, without the map', () => {
   const run = walk({...newRun(floors, 0), floor: 2, loot: 900}, 44)
-  assert.deepEqual(run.bust, {distance: 7, dropped: 900}) // no hazard map
+  assert.deepEqual(run.bust, {
+    distance: 7,
+    dropped: 900,
+    reason: 'hazard',
+  }) // no hazard map
   assert.equal(newRun(floors, 0).bust, undefined)
 })
 
@@ -241,6 +245,20 @@ test('BLACK MARKET SALE halves tool prices', () => {
   assert.equal(buy(run, 'cell')?.loot, 300) // 500
   assert.equal(buy(run, 'shield')?.loot, 50) // 750
   assert.equal(buy({...newRun(floors, 0), loot: 800}, 'shield'), undefined)
+})
+
+test('a scan is never spent on a Data Node or the gate', () => {
+  const start = newRun(floors, 0)
+  // 38 is a Data Node in the test corridor.
+  assert.equal(scan(start, floors, 38), undefined)
+  assert.equal(start.scans, 2)
+})
+
+test('a sector always generates, even if the random source is degenerate', () => {
+  for (const sector of [1, 2, 3]) {
+    const f = makeFloor(sector, () => 0)
+    assert.ok(solve(f))
+  }
 })
 
 test('hazard steps are remembered, shielded ones too', () => {

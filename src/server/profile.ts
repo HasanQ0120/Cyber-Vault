@@ -117,7 +117,7 @@ export function expeditionLog(
     run.status === 'escaped'
       ? `EXTRACTED Sector ${run.floor} (${run.loot.toLocaleString('en-US')} PTS)`
       : `SIGNAL LOST in Sector ${run.floor}`
-  const seconds = Math.round(run.playMs / 1000)
+  const seconds = Math.round((run.playMs ?? 0) / 1000)
   const flame = streak > 1 ? ` 🔥${streak}` : ''
   const number = daysBetween(FIRST_DAY, date) + 1
   const contract =

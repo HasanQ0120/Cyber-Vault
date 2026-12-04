@@ -29,14 +29,14 @@ It is built with Devvit Web (plain TypeScript, no UI framework) and runs inside 
 
 All data is in Devvit Redis, keyed by Reddit user id unless noted.
 
-| Data | Lifetime |
-|---|---|
-| The day's grid, contract and counters | 7 days |
-| A player's daily run (position, points, route) | 7 days |
-| Practice run | 1 hour |
-| Leaderboard entries (Reddit username, points, time), route replay, markers | 7 days |
-| One recent route per sector for the "community trace" pool (user id inside, never shown) | 7 days |
-| Profile: Tech Shards, owned and equipped cosmetics, streak | kept until removed |
+| Data                                                                                     | Lifetime                                         |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| The day's grid, contract and counters                                                    | 7 days                                           |
+| A player's daily run (position, points, route)                                           | 7 days                                           |
+| Practice run                                                                             | 1 hour                                           |
+| Leaderboard entries (Reddit username, points, time), route replay, markers               | 7 days                                           |
+| One recent route per sector for the "community trace" pool (user id inside, never shown) | 7 days                                           |
+| Profile: Tech Shards, owned and equipped cosmetics, streak                               | one year after you last play (renewed each play) |
 
 The app makes no calls to outside services and shows no ads. The game never sends hazard positions to the browser; the server checks every move.
 

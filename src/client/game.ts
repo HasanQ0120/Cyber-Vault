@@ -65,6 +65,11 @@ const shards = (n: number): string => `${n.toLocaleString('en-US')} ⚡`
 const compact = (n: number): string => (n >= 1000 ? `${n / 1000}k` : `${n}`)
 const radar = (n: number): string => `<b class="n${n}">${n === 0 ? '·' : n}</b>`
 
+/** A gear colour; an id from an older catalogue falls back instead of crashing. */
+function lookOf(id: SkinId): string {
+  return SKINS[id]?.look ?? SKINS.rookie.look
+}
+
 function adjacent(a: number, b: number): boolean {
   const rows = Math.abs(Math.floor(a / SIZE) - Math.floor(b / SIZE))
   return rows + Math.abs((a % SIZE) - (b % SIZE)) === 1
@@ -75,15 +80,21 @@ function showError(err: unknown): void {
 }
 
 /** One request at a time; show the error and keep the last good state. */
-async function send(endpoint: Endpoint, body?: object): Promise<void> {
+async function send(
+  endpoint: Endpoint,
+  body?: object,
+  keepModes = false, // equipping gear should not cancel a scan or marker
+): Promise<void> {
   if (busy) return
   busy = true
   try {
     const before = view?.run
     view = await api<View>(endpoint, body)
-    scanning = false
-    pinning = false
-    animation++
+    if (!keepModes) {
+      scanning = false
+      pinning = false
+      animation++
+    }
     render(before ?? undefined)
   } catch (err) {
     // A refusal means this board is stale (other tab, new day): reload it.
@@ -118,6 +129,7 @@ function scannable(run: Run, i: number): boolean {
     adjacent(run.pos, i) &&
     !run.seen[i] &&
     i !== run.door &&
+    !run.gold.includes(i) &&
     !(i in run.scanned)
   )
 }
@@ -153,6 +165,13 @@ function button(label: string, onClick: () => void): HTMLButtonElement {
   return btn
 }
 
+/** A dark card with a gold-to-green edge, for secondary actions. */
+function ghostButton(label: string, onClick: () => void): HTMLButtonElement {
+  const btn = button(label, onClick)
+  btn.className = 'ghost'
+  return btn
+}
+
 function showBoard(show: boolean): void {
   board.hidden = !show
   scores.hidden = show
@@ -179,8 +198,8 @@ function scoreCard(
   else badge.textContent = `#${rank}`
   const avatar = document.createElement('span')
   avatar.className = 'avatar'
-  avatar.style.setProperty('--trail', SKINS[score.trail].look)
-  avatar.innerHTML = icons.scout(SKINS[score.avatar].look)
+  avatar.style.setProperty('--trail', lookOf(score.trail))
+  avatar.innerHTML = icons.scout(lookOf(score.avatar))
   const name = document.createElement('span')
   name.className = 'name'
   name.textContent = `u/${score.name}`
@@ -293,7 +312,7 @@ async function replayChampion(): Promise<void> {
       for (const tile of tiles) tile.classList.remove('here')
       const tile = tiles[spot % 100]
       tile?.classList.add('here', 'safe')
-      if (tile) tile.innerHTML = icons.scout(SKINS[avatar].look)
+      if (tile) tile.innerHTML = icons.scout(lookOf(avatar))
       sound.pop()
       await new Promise(done => setTimeout(done, REPLAY_MS / path.length))
       if (tile && own === animation) tile.textContent = '·'
@@ -399,7 +418,7 @@ function skinItem(id: SkinId, profile: Profile): HTMLElement {
     locked: `${price} ⚡`,
   }[state]
   const act = button(label, () => {
-    void send(Endpoint.Skin, {mode, skin: id}).then(renderGear)
+    void send(Endpoint.Skin, {mode, skin: id}, true).then(renderGear)
   })
   act.className = 'act'
   act.disabled = state === 'equipped' || state === 'locked'
@@ -434,19 +453,23 @@ function renderGear(): void {
   el('skins').replaceChildren(...ids.map(id => skinItem(id, profile)))
 }
 
+const ico = (svg: string): string => `<i class="ico">${svg}</i>`
+
 function renderHud(run: Run): void {
   if (!view) return
   const {syndicate, profile} = view
   el('floor').textContent = `Sector ${run.floor}/${FLOORS}`
-  el('energy').textContent = `⚡ ${run.energy}${run.shield ? ' 🛡' : ''}`
+  // Only fixed icons and numbers go into innerHTML here.
+  el('energy').innerHTML =
+    `${ico(icons.bolt)}${run.energy}${run.shield ? ico(icons.shield) : ''}`
   el('loot').textContent = points(run.loot)
   const banner = el('contract')
-  const contract = CONTRACTS[run.contract]
-  banner.hidden = run.contract === 'standard'
+  const contract = CONTRACTS[run.contract] ?? CONTRACTS.standard
+  banner.hidden = !CONTRACTS[run.contract] || run.contract === 'standard'
   banner.textContent = `${contract.label}: ${contract.note}`
-  const flame = profile.streak ? `🔥${profile.streak} ` : ''
+  const flame = profile.streak ? `${ico(icons.streak)}${profile.streak} ` : ''
   const shield = profile.streakShield ? '(streak shield) ' : ''
-  el('mode').textContent =
+  el('mode').innerHTML =
     flame + shield + (mode === 'practice' ? 'Practice' : '')
   const bar = el<HTMLProgressElement>('syndicate')
   bar.max = SYNDICATE_TARGET
@@ -505,7 +528,7 @@ function renderTile(run: Run, i: number): void {
   ]
     .filter(Boolean)
     .join(' ')
-  tile.style.setProperty('--trail', trail ? SKINS[trail].look : 'transparent')
+  tile.style.setProperty('--trail', trail ? lookOf(trail) : 'transparent')
 
   let html = gold
     ? icons.node
@@ -517,7 +540,7 @@ function renderTile(run: Run, i: number): void {
   if (target) html = icons.crosshair
   if (i === run.door) html = icons.gate
   if (here) {
-    html = icons.scout(SKINS[profile.avatar].look)
+    html = icons.scout(lookOf(profile.avatar))
     if (seen && seen.tile !== 'laser') html += radar(seen.near)
   }
   tile.innerHTML = html
@@ -600,7 +623,8 @@ function revealPath(run: Run): void {
     }
   }
   setTimeout(() => {
-    if (own === animation) render(undefined)
+    if (own !== animation) return
+    for (const tile of tiles) tile.classList.remove('reveal')
   }, BUST_REVEAL_MS)
 }
 
@@ -615,8 +639,9 @@ function prompt(run: Run): string {
   }
   if (run.status === 'busted') {
     const steps = run.bust?.distance === 1 ? 'step' : 'steps'
+    const why = run.bust?.reason === 'energy' ? 'out of energy' : 'hazard hit'
     return run.bust
-      ? `SIGNAL LOST ${run.bust.distance} ${steps} from the portal (+${points(2000 * run.floor)}). Unextracted data lost: ${points(run.bust.dropped)}.`
+      ? `SIGNAL LOST (${why}), ${run.bust.distance} ${steps} from the portal (+${points(2000 * run.floor)}). Unextracted data lost: ${points(run.bust.dropped)}.`
       : 'SIGNAL LOST.'
   }
   if (scanning) return 'SCAN MODE: Tap an amber tile to check safely'
@@ -687,7 +712,7 @@ function renderButtons(run: Run): void {
     }
     actions.append(
       button('Practice run', () => start('practice')),
-      button('🏆 Leaderboard', () => void toggleScores()),
+      ghostButton('🏆 Leaderboard', () => void toggleScores()),
     )
   }
 }
@@ -765,7 +790,7 @@ async function init(): Promise<void> {
         ...(view.open
           ? [button('Start expedition', () => start('daily'))]
           : []),
-        button('🏆 Leaderboard', () => void toggleScores()),
+        ghostButton('🏆 Leaderboard', () => void toggleScores()),
       )
     } else {
       start('daily')

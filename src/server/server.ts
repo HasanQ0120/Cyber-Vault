@@ -62,6 +62,17 @@ type AnyRsp =
   | TriggerResponse
   | ErrorRsp
 
+/** A request the client got wrong: answered with its status, not a 500. */
+class HttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+const MAX_BODY = 16 * 1024
+
 export async function onReq(
   reqMsg: IncomingMessage,
   rspMsg: ServerResponse,
@@ -69,6 +80,11 @@ export async function onReq(
   try {
     await route(reqMsg, rspMsg)
   } catch (err) {
+    if (err instanceof HttpError) {
+      const {status} = err
+      writeJson<ErrorRsp>(status, {error: err.message, status}, rspMsg)
+      return
+    }
     const msg = `server error; ${err instanceof Error ? err.stack : err}`
     console.error(msg)
     writeJson<ErrorRsp>(500, {error: 'server error', status: 500}, rspMsg)
@@ -79,8 +95,12 @@ async function route(
   reqMsg: IncomingMessage,
   rspMsg: ServerResponse,
 ): Promise<void> {
-  const endpoint = reqMsg.url?.slice(1) as Endpoint
-  const method = EndpointMethod[endpoint]
+  // Ignore any query string, and never look up inherited names.
+  const path = new URL(reqMsg.url ?? '/', 'http://app').pathname.slice(1)
+  const endpoint = path as Endpoint
+  const method = Object.hasOwn(EndpointMethod, path)
+    ? EndpointMethod[endpoint]
+    : undefined
 
   let rsp: AnyRsp
   if (method !== reqMsg.method) {
@@ -182,30 +202,35 @@ function isOver(run: Run | undefined): run is Run {
 /** Everything the client draws. Never includes the floors. */
 async function view(mode: Mode): Promise<View> {
   const {userId, username} = context
-  const run = userId ? (await dbGetGame(mode, userId))?.run : undefined
   const daily = mode === 'daily'
-  const profile = userId ? await dbGetProfile(userId) : newProfile()
+  // Independent reads go out together: this runs on every tap.
+  const [game, profile, syndicate, pioneersLeft, shared, pinned] =
+    await Promise.all([
+      userId ? dbGetGame(mode, userId) : undefined,
+      userId ? dbGetProfile(userId) : newProfile(),
+      dbSyndicateTotal(postDate()),
+      dbPioneersLeft(),
+      userId ? dbHasDone('shared', userId) : false,
+      userId ? dbHasDone('pinned', userId) : true,
+    ])
+  const run = game?.run
+  const [ghosts, rival] = await Promise.all([
+    daily && run && userId
+      ? dbGhosts(userId, run.floor)
+      : {steps: {}, zones: [], pins: []},
+    daily && run?.status === 'escaped' && username ? dbRival(username) : null,
+  ])
   return {
     loggedIn: !!userId,
     open: postDate() === today(),
     run: run ?? null,
-    ghosts:
-      daily && run && userId
-        ? await dbGhosts(userId, run.floor)
-        : {steps: {}, zones: [], pins: []},
-    syndicate: await dbSyndicateTotal(postDate()),
+    ghosts,
+    syndicate,
     profile: publicProfile(profile, today()),
-    rival:
-      daily && run?.status === 'escaped' && username
-        ? await dbRival(username)
-        : null,
-    pioneersLeft: await dbPioneersLeft(),
-    shared: userId ? await dbHasDone('shared', userId) : false,
-    canPin:
-      !!userId &&
-      daily &&
-      run?.status === 'escaped' &&
-      !(await dbHasDone('pinned', userId)),
+    rival,
+    pioneersLeft,
+    shared,
+    canPin: !!userId && daily && run?.status === 'escaped' && !pinned,
   }
 }
 
@@ -319,18 +344,33 @@ async function routeDailyPost(): Promise<TriggerResponse> {
 async function submitVaultPost(): ReturnType<typeof reddit.submitCustomPost> {
   const date = today()
   const post = await reddit.submitCustomPost({
-    title: `Cyber Vault: Data Recovery ${date}`,
+    title: 'Cyber Vault', // the date is on the card; a longer title is cut off in the header
     postData: {date},
   })
   await dbSetDailyPost(post.id)
   return post
 }
 
-async function readJson<T>(reqMsg: IncomingMessage): Promise<T> {
+/** The body must be a small JSON object; anything else is a 400 or 413. */
+async function readJson<T extends object>(reqMsg: IncomingMessage): Promise<T> {
   const chunks: Uint8Array[] = []
-  reqMsg.on('data', chunk => chunks.push(chunk))
+  let size = 0
+  reqMsg.on('data', chunk => {
+    size += chunk.length
+    if (size <= MAX_BODY) chunks.push(chunk)
+  })
   await once(reqMsg, 'end')
-  return JSON.parse(`${Buffer.concat(chunks)}`)
+  if (size > MAX_BODY) throw new HttpError(413, 'request too large')
+  let json: unknown
+  try {
+    json = JSON.parse(`${Buffer.concat(chunks)}`)
+  } catch {
+    throw new HttpError(400, 'bad request')
+  }
+  if (typeof json !== 'object' || json === null || Array.isArray(json)) {
+    throw new HttpError(400, 'bad request')
+  }
+  return json as T
 }
 
 function writeJson<T extends PartialJsonValue>(

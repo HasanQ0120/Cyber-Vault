@@ -131,7 +131,7 @@ export function solve(floor: Floor): Action[] | undefined {
   }
 }
 
-function randomFloor(floor: number, random: () => number): Floor {
+function randomFloor(random: () => number, hazards: number): Floor {
   const pick = (n: number): number => Math.floor(random() * n)
   const doorCol = 1 + pick(5)
   // Carve a shortest path (6-8 steps) first; no hazards on it.
@@ -153,7 +153,7 @@ function randomFloor(floor: number, random: () => number): Floor {
   const beside = neighbours(ENTRANCE)
   const lasers = take(
     all.filter(i => !path.has(i) && !beside.includes(i)),
-    LASERS[floor - 1] as number,
+    hazards,
   )
   const gold = take(
     all.filter(i => i !== ENTRANCE && i !== doorCol && !lasers.includes(i)),
@@ -164,9 +164,13 @@ function randomFloor(floor: number, random: () => number): Floor {
 
 /** Redraw until the sector can be finished by deduction alone. */
 export function makeFloor(floor: number, random = Math.random): Floor {
-  let next = randomFloor(floor, random)
-  while (!solve(next)) next = randomFloor(floor, random)
-  return next
+  const hazards = LASERS[floor - 1] as number
+  for (let attempt = 0; ; attempt++) {
+    // A day with no playable sector would be worse than a slightly easier one.
+    const eased = Math.max(1, hazards - Math.floor(attempt / 200))
+    const next = randomFloor(random, eased)
+    if (solve(next)) return next
+  }
 }
 
 export function makeFloors(): Floor[] {
@@ -216,7 +220,12 @@ export function newRun(
   }
 }
 
-function bust(run: Run, floor: Floor, now: number, dropped: number): Run {
+function bust(
+  run: Run,
+  floor: Floor,
+  now: number,
+  reason: 'hazard' | 'energy',
+): Run {
   const distance = manhattan(run.pos, floor.door)
   return {
     ...run,
@@ -224,7 +233,7 @@ function bust(run: Run, floor: Floor, now: number, dropped: number): Run {
     loot: 0,
     energy: 0,
     endedAt: now,
-    bust: {distance, dropped},
+    bust: {distance, dropped: run.loot, reason},
   }
 }
 
@@ -271,7 +280,7 @@ export function move(
   next.log += blocked ? '🛡' : {safe: '⬛', gold: '💾', laser: '🔥'}[fresh]
 
   if (fresh === 'laser' && !blocked && run.floor > 1) {
-    return bust(next, floor, now, next.loot)
+    return bust(next, floor, now, 'hazard')
   }
   if (to === floor.door) {
     next.status = 'door'
@@ -280,7 +289,7 @@ export function move(
     next.log += '🌀'
     return next
   }
-  if (next.energy <= 0) return bust(next, floor, now, next.loot)
+  if (next.energy <= 0) return bust(next, floor, now, 'energy')
   return next
 }
 
@@ -291,6 +300,7 @@ export function scan(run: Run, floors: Floor[], at: number): Run | undefined {
     run.scans <= 0 ||
     !neighbours(run.pos).includes(at) ||
     at === run.door ||
+    run.gold.includes(at) ||
     run.seen[at] ||
     at in run.scanned
   ) {

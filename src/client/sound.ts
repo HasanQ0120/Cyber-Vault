@@ -6,8 +6,12 @@ let muted = true
 export function toggleSound(): boolean {
   muted = !muted
   if (!muted) {
-    audio ??= new AudioContext()
-    void audio.resume()
+    try {
+      audio ??= new AudioContext()
+      void audio.resume()
+    } catch {
+      muted = true // no audio on this device
+    }
   }
   return !muted
 }
