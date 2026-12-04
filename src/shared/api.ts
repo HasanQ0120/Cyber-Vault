@@ -9,12 +9,16 @@ export const SHARDS_PER_SECTOR = 200
 
 /** Winner's pin: fixed phrases only, so there is no free text to moderate. */
 export const PIN_MESSAGES = [
-  '⚠ Hazard left!',
-  '⚠ Hazard right!',
-  '⚠ Hazard ahead!',
+  '⚠ Hazard nearby!',
   '💾 Data this way!',
   '✅ Safe path here',
 ] as const
+/** Hazard markers are shown as a danger zone, never as an exact square. */
+export const HAZARD_PIN = 0
+export const PIN_CAP = 15 // newest markers kept per sector
+export const GHOST_POOL = 25 // recent routes kept per sector
+export const PIONEERS = 100 // first extractions each day get the bonus
+export const PIONEER_BONUS = 0.15
 export type Pin = {tile: number; name: string; message: number}
 
 /** Field tools: paid from the current run's loot. */
@@ -28,10 +32,10 @@ export type Item = keyof typeof ITEMS
 /** Today's rule twist. `standard` is the plain game, shown with no banner. */
 export const CONTRACTS = {
   standard: {label: 'Standard Protocol', note: ''},
-  surge: {label: 'DATA SURGE', note: 'Data Nodes pay 2× PTS today'},
+  surge: {label: 'DATA SURGE', note: 'Data Nodes pay 2× PTS'},
   optics: {label: 'EXTRA OPTICS', note: '3 free scans in every sector'},
-  sale: {label: 'BLACK MARKET SALE', note: 'Field tools cost 50% less today'},
-  solar: {label: 'SOLAR BOOST', note: 'Start with 12 energy today'},
+  sale: {label: 'BLACK MARKET SALE', note: 'Field tools cost 50% less'},
+  solar: {label: 'SOLAR BOOST', note: 'Start with 12 energy'},
 } as const
 export type Contract = keyof typeof CONTRACTS
 
@@ -79,6 +83,8 @@ export type Bust = {distance: number; dropped: number}
 /** Everything the player is allowed to know about their run. */
 export type Run = {
   contract: Contract
+  /** Earned the first-100-extractions bonus. */
+  pioneer?: boolean
   floor: number
   pos: number
   door: number
@@ -97,6 +103,8 @@ export type Run = {
   seen: {[index: number]: Seen}
   /** One emoji per outcome, no directions. */
   log: string
+  /** Hazards stepped on, as floor * 100 + tile (for ghosts). */
+  hits: number[]
   /** Every position as floor * 100 + tile, for replays. */
   path: number[]
   startedAt: number
@@ -104,10 +112,11 @@ export type Run = {
   bust?: Bust
 }
 
-/** Other players' marks on the current floor of today's vault. */
+/** What other explorers left on this sector: one ghost route, fuzzy danger zones, markers. */
 export type Ghosts = {
   steps: {[index: number]: TrailId}
-  scorched: number[]
+  /** Centres of 3×3 danger zones: a hazard lies somewhere inside each. */
+  zones: number[]
   pins: Pin[]
 }
 
@@ -134,6 +143,7 @@ export type View = {
   shared: boolean
   /** Escaped today and has not left a marker yet. */
   canPin: boolean
+  pioneersLeft: number
 }
 
 export type Score = {
@@ -142,14 +152,23 @@ export type Score = {
   seconds: number
   streak: number
   trail: TrailId
+  avatar: AvatarId
+  pioneer: boolean
 }
-export type LeaderboardRsp = {date: string; top: Score[]}
+export type LeaderboardRsp = {
+  date: string
+  top: Score[]
+  /** The viewing player, to highlight their row. */
+  you: string | null
+}
 export type ChampionRsp = {name: string; avatar: AvatarId; path: number[]}
 export type ShareRsp = {shared: true}
 export type StatsRsp = {
+  date: string
   players: number
   topLoot: number
   contract: Contract
+  pioneersLeft: number
 }
 
 /** Generic error detail for all responses. */

@@ -149,8 +149,10 @@ function randomFloor(floor: number, random: () => number): Floor {
       {length: n},
       () => from.splice(pick(from.length), 1)[0] as number,
     )
+  // The first move is never a blind guess: nothing hazardous beside the entrance.
+  const beside = neighbours(ENTRANCE)
   const lasers = take(
-    all.filter(i => !path.has(i)),
+    all.filter(i => !path.has(i) && !beside.includes(i)),
     LASERS[floor - 1] as number,
   )
   const gold = take(
@@ -205,6 +207,7 @@ export function newRun(
     energy: contract === 'solar' ? START_ENERGY + 2 : START_ENERGY,
     loot: 0,
     shield: false,
+    hits: [],
     log: '',
     path: [100 + ENTRANCE],
     startedAt: now,
@@ -249,6 +252,7 @@ export function move(
     streak: fresh === 'gold' ? run.streak + 1 : 0,
     seen: {...run.seen, [to]: visited ?? see(floor, to, tile)},
     path: [...run.path, run.floor * 100 + to],
+    hits: fresh === 'laser' ? [...run.hits, run.floor * 100 + to] : run.hits,
   }
   next.loot +=
     500 * run.floor * next.streak * (run.contract === 'surge' ? 2 : 1)

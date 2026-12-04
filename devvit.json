@@ -8,6 +8,12 @@
       },
       "game": {
         "entry": "game.html"
+      },
+      "scores": {
+        "entry": "game.html?view=scores"
+      },
+      "gear": {
+        "entry": "game.html?view=gear"
       }
     }
   },

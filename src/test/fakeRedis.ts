@@ -11,17 +11,21 @@ export function clearRedis(): void {
   scores.clear()
 }
 
-/** Highest score first. */
+/** Lowest score first, like a real sorted set. */
 function ranked(key: string) {
   return [...(scores.get(key) ?? [])]
     .map(([member, score]) => ({member, score}))
-    .sort((a, b) => b.score - a.score)
+    .sort((a, b) => a.score - b.score || a.member.localeCompare(b.member))
 }
 
 function hash(key: string): Map<string, string> {
   const found = hashes.get(key) ?? new Map<string, string>()
   hashes.set(key, found)
   return found
+}
+
+function put(key: string, member: string, score: number): void {
+  scores.set(key, (scores.get(key) ?? new Map()).set(member, score))
 }
 
 export function installFakeRedis(): void {
@@ -32,13 +36,28 @@ export function installFakeRedis(): void {
   }
   redis.del = async key => void store.delete(key)
   redis.expire = async () => {}
-  redis.zRange = async (key, start, stop) =>
-    ranked(key).slice(Number(start), Number(stop) + 1)
+  redis.incrBy = async (key, by) => {
+    const next = Number(store.get(key) ?? 0) + by
+    store.set(key, `${next}`)
+    return next
+  }
+  redis.zAdd = async (key, ...members) => {
+    for (const {member, score} of members) put(key, member, score)
+    return members.length
+  }
+  redis.zRange = async (key, start, stop, options) => {
+    const rows = ranked(key)
+    if (options?.reverse) rows.reverse()
+    return rows.slice(Number(start), Number(stop) + 1)
+  }
+  redis.zRemRangeByRank = async (key, start, stop) => {
+    const doomed = ranked(key).slice(start, stop + 1)
+    for (const {member} of doomed) scores.get(key)?.delete(member)
+    return doomed.length
+  }
   redis.zScore = async (key, member) => scores.get(key)?.get(member)
   redis.zRank = async (key, member) => {
-    const at = ranked(key)
-      .reverse()
-      .findIndex(row => row.member === member)
+    const at = ranked(key).findIndex(row => row.member === member)
     return at < 0 ? undefined : at
   }
   redis.zCard = async key => scores.get(key)?.size ?? 0
@@ -74,12 +93,7 @@ export function installFakeRedis(): void {
       hSet: async (key: string, fields: {[field: string]: string}) =>
         queue(() => void redis.hSet(key, fields)),
       zAdd: async (key: string, z: {member: string; score: number}) =>
-        queue(() =>
-          scores.set(
-            key,
-            (scores.get(key) ?? new Map()).set(z.member, z.score),
-          ),
-        ),
+        queue(() => put(key, z.member, z.score)),
       exec: async () => queued.map(write => write()),
     }
     return tx as unknown as Awaited<ReturnType<typeof redis.watch>>

@@ -4,11 +4,17 @@ import {
   type ChampionRsp,
   CONTRACTS,
   type Contract,
+  GHOST_POOL,
   type Ghosts,
+  HAZARD_PIN,
   type Mode,
+  PIN_CAP,
+  PIONEER_BONUS,
+  PIONEERS,
   type Pin,
   type Run,
   type Score,
+  SIZE,
   type TrailId,
 } from '../shared/api.ts'
 import {type Floor, makeFloors, newRun, rollContract} from './game.ts'
@@ -30,6 +36,7 @@ type Meta = {
   trail: TrailId
   avatar: AvatarId
   path: number[]
+  pioneer: boolean
 }
 
 // Leaderboard score: loot first, then the faster time.
@@ -48,8 +55,8 @@ export function postDate(): string {
 // The version in a key is bumped when the stored shape changes.
 function gameKey(mode: Mode, userId: string): string {
   return mode === 'daily'
-    ? `run:5:${postDate()}:${userId}`
-    : `practice:5:${userId}`
+    ? `run:6:${postDate()}:${userId}`
+    : `practice:6:${userId}`
 }
 const shardsKey = (userId: string): string => `shards:${userId}`
 const boardKey = (): string => `lb:${postDate()}`
@@ -57,7 +64,11 @@ const metaKey = (): string => `lbmeta:${postDate()}`
 const totalKey = (date: string): string => `syndicate_total:${date}`
 const pinKey = (floor: number): string => `pins:${postDate()}:${floor}`
 const playersKey = (): string => `players:${postDate()}`
-const ghostKey = (floor: number): string => `ghost:${postDate()}:${floor}`
+const ghostPoolKey = (floor: number): string =>
+  `ghostpool:${postDate()}:${floor}`
+const pickKey = (floor: number, userId: string): string =>
+  `ghostpick:${postDate()}:${floor}:${userId}`
+const pioneerKey = (): string => `pioneers:${postDate()}`
 
 function expiry(mode: Mode): Date {
   return new Date(Date.now() + TTL_MS[mode])
@@ -140,15 +151,19 @@ export async function dbUpdateRun(
   const tx = await redis.watch(key, shardsKey(userId))
   const json = await redis.get(key)
   const game: Game | undefined = json ? JSON.parse(json) : undefined
-  const run = game && change(game)
-  if (!game || !run) {
+  const changed = game && change(game)
+  if (!game || !changed) {
     await tx.unwatch()
     return
   }
   const ended =
     mode === 'daily' &&
-    (run.status === 'escaped' || run.status === 'busted') &&
-    game.run.status !== run.status
+    (changed.status === 'escaped' || changed.status === 'busted') &&
+    game.run.status !== changed.status
+  const run =
+    ended && changed.status === 'escaped'
+      ? await withPioneerBonus(changed)
+      : changed
   const profile = ended
     ? endRun(await readProfile(userId), run, postDate())
     : undefined
@@ -174,6 +189,7 @@ export async function dbUpdateRun(
       trail: profile.trail,
       avatar: profile.avatar,
       path: run.path,
+      pioneer: !!run.pioneer,
     }
     await tx.hSet(metaKey(), {[username]: JSON.stringify(meta)})
     await tx.incrBy(totalKey(postDate()), run.loot)
@@ -182,7 +198,31 @@ export async function dbUpdateRun(
     }
   }
   const done = await tx.exec()
-  return done?.length ? {before: game.run, run} : undefined
+  if (!done?.length) return
+  // The run is saved; a lost ghost must not fail it.
+  if (profile)
+    await recordGhosts(run, userId, profile.trail).catch(console.error)
+  return {before: game.run, run}
+}
+
+/**
+ * The first PIONEERS daily extractions get a bonus.
+ * shortcut: the slot is counted before the run is saved, so a request that then
+ * loses a race wastes one; fine for a bonus, switch to a watched counter if not.
+ */
+async function withPioneerBonus(run: Run): Promise<Run> {
+  const used = await redis.incrBy(pioneerKey(), 1)
+  await redis.expire(pioneerKey(), DAY_TTL_S)
+  if (used > PIONEERS) return run
+  return {
+    ...run,
+    loot: Math.round(run.loot * (1 + PIONEER_BONUS)),
+    pioneer: true,
+  }
+}
+
+export async function dbPioneersLeft(): Promise<number> {
+  return Math.max(0, PIONEERS - Number((await redis.get(pioneerKey())) ?? 0))
 }
 
 /** Change a profile atomically. Undefined means refused or lost the race. */
@@ -222,47 +262,109 @@ export async function dbGetProfile(userId: string): Promise<Stored> {
   return saved ?? profile
 }
 
-/** Leave a footprint, and a scorch mark if a laser was just hit. */
-export async function dbLeaveGhost(
-  floor: number,
-  tile: number,
+type PoolRecord = {
+  user: string
+  trail: TrailId
+  tiles: number[]
+  hits: number[]
+}
+type Pick = {trail: TrailId; tiles: number[]; zones: number[]}
+
+/**
+ * Keep this run's route for each sector it played, in a capped pool of the
+ * newest GHOST_POOL. Hazard tiles are left out of the route.
+ */
+async function recordGhosts(
+  run: Run,
+  userId: string,
   trail: TrailId,
-  scorched: boolean,
 ): Promise<void> {
-  const key = ghostKey(floor)
-  await redis.hSet(key, {
-    [`step:${tile}`]: trail,
-    ...(scorched && {[`scorch:${tile}`]: '1'}),
-  })
-  await redis.expire(key, DAY_TTL_S)
+  for (let floor = 1; floor <= run.floor; floor++) {
+    const inFloor = (spot: number): boolean => Math.floor(spot / 100) === floor
+    const hits = run.hits.filter(inFloor).map(spot => spot % 100)
+    const tiles = [
+      ...new Set(run.path.filter(inFloor).map(spot => spot % 100)),
+    ].filter(tile => !hits.includes(tile))
+    if (!tiles.length) continue
+    const key = ghostPoolKey(floor)
+    const record: PoolRecord = {user: userId, trail, tiles, hits}
+    await redis.zAdd(key, {member: JSON.stringify(record), score: Date.now()})
+    const size = await redis.zCard(key)
+    if (size > GHOST_POOL) {
+      await redis.zRemRangeByRank(key, 0, size - GHOST_POOL - 1)
+    }
+    await redis.expire(key, DAY_TTL_S)
+  }
 }
 
-export async function dbGhosts(floor: number): Promise<Ghosts> {
-  const ghosts: Ghosts = {steps: {}, scorched: [], pins: await dbPins(floor)}
-  for (const [field, value] of Object.entries(
-    await redis.hGetAll(ghostKey(floor)),
-  )) {
-    const [kind, tile] = field.split(':')
-    if (kind === 'scorch') ghosts.scorched.push(Number(tile))
-    else ghosts.steps[Number(tile)] = value as TrailId
+/** A hazard's danger zone is centred up to one tile away, so it is never exact. */
+function fuzzyCentre(tile: number): number {
+  const shift = (): number => Math.floor(Math.random() * 3) - 1
+  const clamp = (n: number): number => Math.min(SIZE - 1, Math.max(0, n))
+  const row = clamp(Math.floor(tile / SIZE) + shift())
+  const col = clamp((tile % SIZE) + shift())
+  return row * SIZE + col
+}
+
+/** One random ghost per player per sector, chosen once and then kept. */
+async function pickGhost(
+  userId: string,
+  floor: number,
+): Promise<Pick | undefined> {
+  const key = pickKey(floor, userId)
+  let saved = await redis.get(key)
+  if (!saved) {
+    const size = await redis.zCard(ghostPoolKey(floor))
+    if (!size) return
+    const pool = await redis.zRange(ghostPoolKey(floor), 0, size - 1, {
+      by: 'rank',
+    })
+    const chosen = pool[Math.floor(Math.random() * pool.length)]
+    if (!chosen) return
+    const record = JSON.parse(chosen.member) as PoolRecord
+    const pick: Pick = {
+      trail: record.trail,
+      tiles: record.tiles,
+      zones: record.hits.slice(-2).map(fuzzyCentre), // the 1-2 most recent
+    }
+    // NX: parallel requests keep the first choice.
+    await redis.set(key, JSON.stringify(pick), {
+      nx: true,
+      expiration: expiry('daily'),
+    })
+    saved = await redis.get(key)
+  }
+  return saved ? (JSON.parse(saved) as Pick) : undefined
+}
+
+export async function dbGhosts(userId: string, floor: number): Promise<Ghosts> {
+  const ghosts: Ghosts = {steps: {}, zones: [], pins: await dbPins(floor)}
+  const pick = await pickGhost(userId, floor)
+  if (pick) {
+    for (const tile of pick.tiles) ghosts.steps[tile] = pick.trail
+    ghosts.zones.push(...pick.zones)
+  }
+  // A hazard marker glows as a 3×3 zone around the (safe) marked tile.
+  for (const pin of ghosts.pins) {
+    if (pin.message === HAZARD_PIN) ghosts.zones.push(pin.tile)
   }
   return ghosts
 }
 
-// shortcut: reads every pin on the floor; use a sorted set if players reach thousands.
+/** The newest PIN_CAP markers, newest first. */
 async function dbPins(floor: number): Promise<Pin[]> {
-  return Object.values(await redis.hGetAll(pinKey(floor)))
-    .map(json => JSON.parse(json) as Pin & {at: number})
-    .sort((a, b) => b.at - a.at)
-    .slice(0, 5)
-    .map(({tile, name, message}) => ({tile, name, message}))
+  const size = await redis.zCard(pinKey(floor))
+  if (!size) return []
+  const rows = await redis.zRange(pinKey(floor), 0, size - 1, {by: 'rank'})
+  return rows.map(row => JSON.parse(row.member) as Pin).reverse()
 }
 
 export async function dbAddPin(floor: number, pin: Pin): Promise<void> {
-  await redis.hSet(pinKey(floor), {
-    [pin.name]: JSON.stringify({...pin, at: Date.now()}),
-  })
-  await redis.expire(pinKey(floor), DAY_TTL_S)
+  const key = pinKey(floor)
+  await redis.zAdd(key, {member: JSON.stringify(pin), score: Date.now()})
+  const size = await redis.zCard(key)
+  if (size > PIN_CAP) await redis.zRemRangeByRank(key, 0, size - PIN_CAP - 1)
+  await redis.expire(key, DAY_TTL_S)
 }
 
 /** Counted once per player, however often this is called. */
@@ -282,6 +384,8 @@ function toScore(name: string, score: number, meta?: Meta): Score {
     seconds: TIME_SLOTS - 1 - (score % TIME_SLOTS),
     streak: meta?.streak ?? 0,
     trail: meta?.trail ?? 'cyan',
+    avatar: meta?.avatar ?? 'rookie',
+    pioneer: meta?.pioneer ?? false,
   }
 }
 

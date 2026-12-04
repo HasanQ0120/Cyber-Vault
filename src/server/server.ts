@@ -35,7 +35,7 @@ import {
   dbGhosts,
   dbHasDailyPost,
   dbHasDone,
-  dbLeaveGhost,
+  dbPioneersLeft,
   dbPlayerCount,
   dbRelease,
   dbRival,
@@ -129,7 +129,11 @@ async function route(
         rsp = await routeShare()
         break
       case Endpoint.Leaderboard:
-        rsp = {date: postDate(), top: await dbTopScores()}
+        rsp = {
+          date: postDate(),
+          top: await dbTopScores(),
+          you: context.username ?? null,
+        }
         break
       case Endpoint.Champion:
         rsp = await routeChampion()
@@ -139,9 +143,11 @@ async function route(
         break
       case Endpoint.Stats:
         rsp = {
+          date: postDate(),
           players: await dbPlayerCount(),
           topLoot: (await dbTopScores())[0]?.loot ?? 0,
           contract: await dbDailyContract(),
+          pioneersLeft: await dbPioneersLeft(),
         }
         break
       case Endpoint.OnDailyVault:
@@ -184,15 +190,16 @@ async function view(mode: Mode): Promise<View> {
     open: postDate() === today(),
     run: run ?? null,
     ghosts:
-      daily && run
-        ? await dbGhosts(run.floor)
-        : {steps: {}, scorched: [], pins: []},
+      daily && run && userId
+        ? await dbGhosts(userId, run.floor)
+        : {steps: {}, zones: [], pins: []},
     syndicate: await dbSyndicateTotal(postDate()),
     profile: publicProfile(profile, today()),
     rival:
       daily && run?.status === 'escaped' && username
         ? await dbRival(username)
         : null,
+    pioneersLeft: await dbPioneersLeft(),
     shared: userId ? await dbHasDone('shared', userId) : false,
     canPin:
       !!userId &&
@@ -228,18 +235,6 @@ async function routeChange(
   if (!isMode(mode)) return BAD_MODE
   const done = await dbUpdateRun(mode, userId, change)
   if (!done) return REFUSED
-  const {before, run} = done
-  // Only a step leaves a mark; practice runs leave none.
-  if (
-    mode === 'daily' &&
-    run.floor === before.floor &&
-    run.pos !== before.pos
-  ) {
-    const hit = !before.seen[run.pos] && run.seen[run.pos]?.tile === 'laser'
-    const {trail} = await dbGetProfile(userId)
-    // The move is already saved; a lost footprint must not fail it.
-    await dbLeaveGhost(run.floor, run.pos, trail, hit).catch(console.error)
-  }
   return view(mode)
 }
 

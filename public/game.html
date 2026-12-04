@@ -293,6 +293,14 @@
         inset 0 0 0 3px #fff,
         0 0 12px var(--cyan);
     }
+    /* A reported hazard lies somewhere inside this 3×3 area. */
+    #board button.danger {
+      box-shadow:
+        inset 0 2px 0 rgba(255, 255, 255, 0.22),
+        inset 0 -4px 0 rgba(0, 0, 0, 0.38),
+        inset 0 0 12px 2px rgba(248, 113, 113, 0.6),
+        0 2px 0 #040b18;
+    }
     #board button.pinned {
       box-shadow:
         inset 0 0 0 3px #ffd166,
@@ -338,14 +346,150 @@
     #scores {
       box-sizing: border-box;
       width: var(--board);
-      aspect-ratio: 1;
+      max-height: var(--board);
       overflow: auto;
       border: 2px solid #2b5a94;
       border-radius: 12px;
       background: #081a35;
-      font-size: 0.85rem;
       text-align: left;
-      padding: 0 0.6rem 0.6rem;
+      padding: 0 0.4rem 0.5rem;
+    }
+    #scores-list {
+      display: grid;
+      gap: 0.55rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+    /* One leaderboard row: who on the left; points, time, watch on the right. */
+    .card {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.3rem;
+      min-width: 0;
+      padding: 0.3rem 0.4rem;
+      border: 1px solid #1d3d6b;
+      border-radius: 10px;
+      background: #0b2142;
+      font-size: 0.75rem;
+    }
+    .card.champ {
+      border-color: rgba(251, 191, 36, 0.7);
+      background: linear-gradient(90deg, #2a2308, #0b2142 60%);
+    }
+    .card.you {
+      border-color: var(--emerald);
+      box-shadow: 0 0 10px rgba(52, 211, 153, 0.6);
+    }
+    .card.open {
+      justify-content: flex-start;
+      border-style: dashed;
+      background: transparent;
+      color: #6b7f9e;
+    }
+    .who {
+      display: flex;
+      flex: 1;
+      align-items: center;
+      gap: 0.3rem;
+      min-width: 0;
+    }
+    .score {
+      display: flex;
+      flex: none;
+      align-items: center;
+      gap: 0.3rem;
+    }
+    .names {
+      display: flex;
+      flex: 1;
+      flex-direction: column;
+      min-width: 0;
+    }
+    .nums {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 2px;
+    }
+    .name {
+      min-width: 2.5rem;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font-weight: 700;
+    }
+    .rank {
+      flex: none;
+      width: 1.3rem;
+      height: 1.3rem;
+      text-align: center;
+      font-weight: 800;
+    }
+    .rank.pill {
+      border-radius: 999px;
+      background: #17294a;
+      color: #8aa4c8;
+      font-size: 0.62rem;
+      line-height: 1.3rem;
+    }
+    .avatar {
+      flex: none;
+      width: 1.25rem;
+      height: 1.25rem;
+      box-sizing: border-box;
+      padding: 2px;
+      border-radius: 50%;
+      background: #07152b;
+      box-shadow: 0 0 0 2px var(--trail, #4cc9f0);
+    }
+    .flame {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      color: #fdba74;
+      font-size: 0.62rem;
+      line-height: 1.1;
+      white-space: nowrap;
+    }
+    /* On the card's edge, so it never takes room from the name. */
+    .you-tag {
+      position: absolute;
+      top: -0.5rem;
+      right: 0.6rem;
+      padding: 0 0.3rem;
+      border-radius: 4px;
+      background: var(--emerald);
+      color: var(--ink);
+      font-size: 0.55rem;
+      font-weight: 800;
+      line-height: 1rem;
+    }
+    .pts {
+      color: var(--amber);
+      font-weight: 800;
+      white-space: nowrap;
+    }
+    .pts small {
+      margin-left: 2px;
+      color: #b08a1d;
+      font-size: 0.55rem;
+      font-weight: 700;
+    }
+    .time {
+      padding: 0.05rem 0.35rem;
+      border-radius: 999px;
+      background: #17294a;
+      color: #8aa4c8;
+      font-size: 0.6rem;
+    }
+    .watch {
+      width: 1.4rem;
+      height: 1.4rem;
+      padding: 0;
+      border-radius: 50%;
+      font-size: 0.6rem;
     }
     #scores h2,
     #gear h2,
@@ -434,6 +578,18 @@
       padding: 0.4rem;
       border: 2px solid transparent;
       font-size: 0.8rem;
+    }
+    #skins h3 {
+      margin: 0.4rem 0 0;
+      color: #8aa4c8;
+      font-size: 0.72rem;
+      text-align: left;
+    }
+    #skins button.worn {
+      border-color: var(--amber);
+      background: #0f6b53;
+      color: #e6f1ff;
+      opacity: 1;
     }
     #skins button .icon {
       width: 1.3rem;
@@ -549,10 +705,8 @@
       </div>
       <fieldset id="board" aria-label="Sector grid"></fieldset>
       <section id="scores" hidden>
-        <h2 id="scores-title">Top explorers</h2>
-        <ol id="scores-list"></ol>
-        <p id="scores-empty">Nobody has extracted yet.</p>
-        <button id="watch" type="button">▶ Watch #1 run</button>
+        <h2 id="scores-title">Top Explorers</h2>
+        <ul id="scores-list"></ul>
       </section>
       <p id="message" role="status">Loading…</p>
       <div id="market" role="toolbar" aria-label="Field tools"></div>
@@ -582,7 +736,11 @@
         </li>
         <li>Fail a sector and the unextracted data is lost.</li>
         <li>
-          Dots, ⚠ and 📌 are other explorers' trails, hazards and markers.
+          Dots are one other explorer's route today. A red glow means a hazard
+          was reported inside that area. 📌 marks are tips from others.
+        </li>
+        <li>
+          The first 100 extractions each day earn a ⭐ Pioneer bonus: +15% PTS.
         </li>
         <li>One scored expedition a day.</li>
       </ul>

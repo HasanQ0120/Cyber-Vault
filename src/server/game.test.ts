@@ -35,6 +35,8 @@ test('every sector can be finished without a guess, within 8 energy', () => {
     assert.ok(!f.lasers.includes(ENTRANCE) && !f.lasers.includes(f.door))
     assert.equal(new Set(f.lasers).size, f.lasers.length)
     assert.ok(!f.gold.some(node => f.lasers.includes(node)))
+    // Entrance radar is always a dot: no hazard beside the start.
+    assert.ok(!neighbours(ENTRANCE).some(n => f.lasers.includes(n)))
     const route = solve(f)
     assert.ok(route)
     // Replay it through the real rules: no hazard, no illegal action.
@@ -239,6 +241,14 @@ test('BLACK MARKET SALE halves tool prices', () => {
   assert.equal(buy(run, 'cell')?.loot, 300) // 500
   assert.equal(buy(run, 'shield')?.loot, 50) // 750
   assert.equal(buy({...newRun(floors, 0), loot: 800}, 'shield'), undefined)
+})
+
+test('hazard steps are remembered, shielded ones too', () => {
+  const hit = walk(newRun(floors, 0), 44)
+  assert.deepEqual(hit.hits, [144])
+  const shielded = walk({...newRun(floors, 0), shield: true, floor: 2}, 44)
+  assert.deepEqual(shielded.hits, [244])
+  assert.deepEqual(walk(newRun(floors, 0), 38).hits, [])
 })
 
 test('no floor 4', () => {

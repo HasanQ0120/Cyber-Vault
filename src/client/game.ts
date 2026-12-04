@@ -4,12 +4,14 @@ import {
   ENTRANCE,
   Endpoint,
   FLOORS,
+  HAZARD_PIN,
   ITEMS,
   type Item,
   type LeaderboardRsp,
   type Mode,
   PIN_MESSAGES,
   type Run,
+  type Score,
   type ShareRsp,
   SIZE,
   SKINS,
@@ -36,6 +38,7 @@ const gearShop = el<HTMLDialogElement>('gear')
 
 const BUST_REVEAL_MS = 2000
 const REPLAY_MS = 4000
+const PODIUM_ROWS = 5
 
 let view: View | undefined
 let mode: Mode = 'daily'
@@ -153,6 +156,81 @@ function showBoard(show: boolean): void {
   scores.hidden = show
 }
 
+/** One ranked row: medal or pill, avatar, name on the left; PTS and time right. */
+function scoreCard(
+  rank: number,
+  score: Score,
+  you: string | null,
+): HTMLElement {
+  const card = document.createElement('li')
+  card.className = ['card', rank === 1 && 'champ', score.name === you && 'you']
+    .filter(Boolean)
+    .join(' ')
+  const badge = document.createElement('span')
+  badge.className = rank <= 3 ? 'rank' : 'rank pill'
+  if (rank <= 3) badge.innerHTML = icons.rank(rank as 1 | 2 | 3)
+  else badge.textContent = `#${rank}`
+  const avatar = document.createElement('span')
+  avatar.className = 'avatar'
+  avatar.style.setProperty('--trail', SKINS[score.trail].look)
+  avatar.innerHTML = icons.scout(SKINS[score.avatar].look)
+  const name = document.createElement('span')
+  name.className = 'name'
+  name.textContent = `u/${score.name}`
+  const names = document.createElement('span')
+  names.className = 'names'
+  names.append(name)
+  const bits = [
+    score.streak > 0 && `🔥 ${score.streak}-day streak`,
+    score.pioneer && '⭐ Pioneer',
+  ].filter(Boolean)
+  if (bits.length) {
+    const flame = document.createElement('span')
+    flame.className = 'flame'
+    flame.textContent = bits.join(' · ')
+    names.append(flame)
+  }
+  const who = document.createElement('span')
+  who.className = 'who'
+  who.append(badge, avatar, names)
+  const pts = document.createElement('span')
+  pts.className = 'pts'
+  pts.textContent = score.loot.toLocaleString('en-US')
+  const unit = document.createElement('small')
+  unit.textContent = 'PTS'
+  pts.append(unit)
+  const time = document.createElement('span')
+  time.className = 'time'
+  time.textContent = `${score.seconds}s`
+  const right = document.createElement('span')
+  right.className = 'score'
+  const nums = document.createElement('span')
+  nums.className = 'nums'
+  nums.append(pts, time)
+  right.append(nums)
+  if (rank === 1) {
+    const watch = button('▶', () => void replayChampion())
+    watch.className = 'watch'
+    watch.setAttribute('aria-label', 'Watch #1 run')
+    right.append(watch)
+  }
+  card.append(who, right)
+  if (score.name === you) {
+    const tag = document.createElement('span')
+    tag.className = 'you-tag'
+    tag.textContent = 'YOU'
+    card.append(tag)
+  }
+  return card
+}
+
+function openSlot(rank: number): HTMLElement {
+  const card = document.createElement('li')
+  card.className = 'card open'
+  card.textContent = `#${rank} Open Slot — Claim the podium`
+  return card
+}
+
 async function toggleScores(): Promise<void> {
   if (!scores.hidden) return showBoard(true)
   // Markers are placed on the board, which the leaderboard replaces.
@@ -161,24 +239,14 @@ async function toggleScores(): Promise<void> {
     render(undefined)
   }
   try {
-    const {date, top} = await api<LeaderboardRsp>(Endpoint.Leaderboard)
-    el('scores-title').textContent = `Top explorers ${date}`
-    el('scores-list').replaceChildren(
-      ...top.map(score => {
-        const row = document.createElement('li')
-        const badge = document.createElement('span')
-        badge.textContent = '● '
-        badge.style.color = SKINS[score.trail].look
-        const flame = score.streak > 1 ? ` 🔥${score.streak}` : ''
-        row.append(
-          badge,
-          `u/${score.name}${flame}: ${points(score.loot)} in ${score.seconds}s`,
-        )
-        return row
-      }),
-    )
-    el('scores-empty').hidden = top.length > 0
-    el('watch').hidden = !top.length
+    const {date, top, you} = await api<LeaderboardRsp>(Endpoint.Leaderboard)
+    el('scores-title').textContent = `Top Explorers · ${date}`
+    const rows = top.map((score, i) => scoreCard(i + 1, score, you))
+    // Open slots keep the card looking full until five explorers have finished.
+    for (let rank = top.length + 1; rank <= PODIUM_ROWS; rank++) {
+      rows.push(openSlot(rank))
+    }
+    el('scores-list').replaceChildren(...rows)
     showBoard(false)
   } catch (err) {
     showError(err)
@@ -253,44 +321,62 @@ function pinPicker(): HTMLSelectElement {
 }
 
 function renderPins(): void {
-  el('pins').replaceChildren(
-    ...(view?.ghosts.pins ?? []).map(({tile, name, message}) => {
-      const row = document.createElement('li')
-      const at = `row ${Math.floor(tile / SIZE) + 1}, column ${(tile % SIZE) + 1}`
-      row.textContent = `📌 u/${name} (${at}): ${PIN_MESSAGES[message]}`
-      return row
-    }),
-  )
+  const {pins, zones} = view?.ghosts ?? {pins: [], zones: []}
+  const rows = pins.slice(0, 5).map(({tile, name, message}) => {
+    const row = document.createElement('li')
+    const where =
+      message === HAZARD_PIN
+        ? ''
+        : ` (row ${Math.floor(tile / SIZE) + 1}, column ${(tile % SIZE) + 1})`
+    row.textContent = `📌 u/${name}${where}: ${PIN_MESSAGES[message]}`
+    return row
+  })
+  if (zones.length) {
+    const note = document.createElement('li')
+    note.textContent = 'Red glow: a hazard was reported somewhere in that area.'
+    rows.unshift(note)
+  }
+  el('pins').replaceChildren(...rows)
 }
 
 function renderGear(): void {
   if (!view) return
   const {profile} = view
   el('shards').textContent = `Tech Shards: ${shards(profile.shards)}`
+  const row = (id: SkinId): HTMLButtonElement => {
+    const skin = SKINS[id]
+    const owned = profile.owned.includes(id)
+    const worn = profile.avatar === id || profile.trail === id
+    const state = worn
+      ? '✓ wearing'
+      : owned
+        ? 'tap to wear'
+        : `buy ${shards(skin.price)}`
+    const btn = button('', () => {
+      void send(Endpoint.Skin, {mode, skin: id}).then(renderGear)
+    })
+    const icon = document.createElement('span')
+    icon.className = 'icon'
+    icon.innerHTML =
+      skin.kind === 'avatar'
+        ? icons.scout(skin.look)
+        : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${skin.look}" stroke="#07152b" stroke-width="2"/></svg>`
+    btn.replaceChildren(icon, `${skin.label}: ${state}`)
+    btn.classList.toggle('worn', worn)
+    btn.disabled = worn || (!owned && profile.shards < skin.price)
+    return btn
+  }
+  const group = (title: string, kind: 'avatar' | 'trail'): HTMLElement[] => {
+    const heading = document.createElement('h3')
+    heading.textContent = title
+    const ids = (Object.keys(SKINS) as SkinId[]).filter(
+      id => SKINS[id].kind === kind,
+    )
+    return [heading, ...ids.map(row)]
+  }
   el('skins').replaceChildren(
-    ...(Object.keys(SKINS) as SkinId[]).map(id => {
-      const skin = SKINS[id]
-      const owned = profile.owned.includes(id)
-      const worn = profile.avatar === id || profile.trail === id
-      const state = worn
-        ? 'wearing'
-        : owned
-          ? 'wear'
-          : `buy ${shards(skin.price)}`
-      const btn = button('', () => {
-        void send(Endpoint.Skin, {mode, skin: id}).then(renderGear)
-      })
-      const icon = document.createElement('span')
-      icon.className = 'icon'
-      icon.innerHTML =
-        skin.kind === 'avatar'
-          ? icons.scout(skin.look)
-          : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7" fill="${skin.look}" stroke="#07152b" stroke-width="2"/></svg>`
-      btn.replaceChildren(icon, `${skin.label}: ${state}`)
-      if (skin.kind === 'trail') btn.style.borderColor = skin.look
-      btn.disabled = worn || (!owned && profile.shards < skin.price)
-      return btn
-    }),
+    ...group('Avatar: your explorer', 'avatar'),
+    ...group('Trail color: the dot you leave on the board', 'trail'),
   )
 }
 
@@ -319,6 +405,23 @@ function renderHud(run: Run): void {
   bar.title = label
 }
 
+/** Every tile inside a 3×3 danger zone. */
+let dangerTiles = new Set<number>()
+function updateDanger(zones: number[]): void {
+  dangerTiles = new Set()
+  for (const centre of zones) {
+    for (let dr = -1; dr <= 1; dr++) {
+      for (let dc = -1; dc <= 1; dc++) {
+        const row = Math.floor(centre / SIZE) + dr
+        const col = (centre % SIZE) + dc
+        if (row >= 0 && row < SIZE && col >= 0 && col < SIZE) {
+          dangerTiles.add(row * SIZE + col)
+        }
+      }
+    }
+  }
+}
+
 function renderTile(run: Run, i: number): void {
   const tile = tiles[i]
   if (!tile || !view) return
@@ -329,13 +432,16 @@ function renderTile(run: Run, i: number): void {
   const target = scanning && scannable(run, i)
   const scanned = seen ? undefined : run.scanned[i]
   const gold = !seen && run.gold.includes(i)
-  const scorched = !seen && ghosts.scorched.includes(i)
+  const danger = !seen && dangerTiles.has(i)
   const trail = seen ? undefined : ghosts.steps[i]
-  const pinned = ghosts.pins.some(pin => pin.tile === i)
+  const pinned = ghosts.pins.some(
+    pin => pin.tile === i && pin.message !== HAZARD_PIN,
+  )
   tile.className = [
     seen?.tile,
-    (scanned === true || scorched) && 'hazard',
-    scanned === false && !scorched && 'clear',
+    scanned === true && 'hazard',
+    scanned === false && 'clear',
+    danger && 'danger',
     trail && 'ghost',
     pinned && 'pinned',
     here && 'here',
@@ -352,7 +458,6 @@ function renderTile(run: Run, i: number): void {
     : scanned === false
       ? '<b class="clear">✓</b>'
       : ''
-  if (scorched) html = '⚠'
   if (scanned) html = icons.hazard
   if (seen) html = seen.tile === 'laser' ? icons.hazard : radar(seen.near)
   if (target) html = icons.crosshair
@@ -369,7 +474,7 @@ function renderTile(run: Run, i: number): void {
       i === run.door && 'exit portal',
       here && 'you are here',
       (seen?.tile === 'laser' || scanned === true) && 'hazard',
-      scorched && 'another explorer hit a hazard here',
+      danger && 'a hazard was reported in this area',
       trail && 'another explorer walked here',
       pinned && 'marker left here',
       scanned === false && 'scanned safe',
@@ -451,7 +556,8 @@ function prompt(run: Run): string {
     return `Portal reached! +8 energy. Unextracted: ${points(run.loot)}.`
   }
   if (run.status === 'escaped') {
-    return `DATA EXTRACTED from Sector ${run.floor}: ${points(run.loot)}! ${view?.rival ?? ''}`
+    const bonus = run.pioneer ? ' ⭐ Pioneer +15%!' : ''
+    return `DATA EXTRACTED from Sector ${run.floor}: ${points(run.loot)}!${bonus} ${view?.rival ?? ''}`
   }
   if (run.status === 'busted') {
     const steps = run.bust?.distance === 1 ? 'step' : 'steps'
@@ -537,6 +643,7 @@ function render(before: Run | undefined): void {
   if (!run) return
   showBoard(true)
   renderHud(run)
+  updateDanger(view?.ghosts.zones ?? [])
   for (let i = 0; i < tiles.length; i++) renderTile(run, i)
   board.dataset.streak = `${Math.min(run.streak, 4)}`
   if (before) feedback(run, before)
@@ -584,23 +691,35 @@ el('gear-open').addEventListener('click', () => {
 el('help-open').addEventListener('click', () => {
   el<HTMLDialogElement>('help').showModal()
 })
-el('watch').addEventListener('click', () => void replayChampion())
 
 async function init(): Promise<void> {
   tiles[ENTRANCE]?.classList.add('here')
+  // From the title card's buttons: look around, but do not start a run.
+  const peek = new URLSearchParams(location.search).get('view')
+  const lookOnly = peek === 'scores' || peek === 'gear'
   try {
     view = await api<View>(Endpoint.State)
     if (!view.loggedIn) {
       message.textContent = 'Log in to Reddit to play.'
     } else if (view.run) {
       render(undefined)
-    } else if (!view.open) {
-      message.textContent = 'This expedition is closed. Play today’s post!'
+    } else if (lookOnly || !view.open) {
+      message.textContent = view.open
+        ? 'Today’s leaderboard. Start when you are ready.'
+        : 'This expedition is closed. Play today’s post!'
       actions.replaceChildren(
+        ...(view.open
+          ? [button('Start expedition', () => start('daily'))]
+          : []),
         button('🏆 Leaderboard', () => void toggleScores()),
       )
     } else {
       start('daily')
+    }
+    if (peek === 'scores') await toggleScores()
+    if (peek === 'gear') {
+      renderGear()
+      gearShop.showModal()
     }
   } catch (err) {
     showError(err)

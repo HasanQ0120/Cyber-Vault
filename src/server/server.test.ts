@@ -9,7 +9,7 @@ import {
   type StatsRsp,
   type View,
 } from '../shared/api.ts'
-import {clearRedis, installFakeRedis, store} from '../test/fakeRedis.ts'
+import {clearRedis, installFakeRedis, scores, store} from '../test/fakeRedis.ts'
 import {onReq} from './server.ts'
 
 let server: Server
@@ -33,6 +33,7 @@ after(() => void server.close())
 
 beforeEach(() => {
   clearRedis()
+  store.set(`pioneers:${todayUtc()}`, '100') // slots used up unless a test resets it
   userId = 't2_123'
   date = undefined
 })
@@ -108,7 +109,9 @@ test('leaderboard ranks escapes by loot', async () => {
   await cashOutAs('poor', 2000)
   await cashOutAs('rich', 5500)
   const rsp = await fetch(`${serverURL}/${Endpoint.Leaderboard}`)
-  const {top} = (await rsp.json()) as LeaderboardRsp
+  const {top, you} = (await rsp.json()) as LeaderboardRsp
+  assert.equal(you, 'rich') // the viewer, so the client can highlight them
+  assert.equal(top[0]?.avatar, 'rookie')
   assert.deepEqual(
     top.map(s => [s.name, s.loot, s.seconds]),
     [
@@ -156,12 +159,99 @@ test('gear needs Tech Shards', async () => {
   assert.deepEqual([profile.shards, profile.trail], [700, 'emerald'])
 })
 
-test('others see footprints; practice leaves none', async () => {
+/** The player walks the given tiles, then extracts. */
+async function walkAndExtract(
+  user: string,
+  tiles: number[],
+  hits: number[] = [],
+) {
+  userId = user
   await post(Endpoint.Start, {mode: 'daily'})
-  await post(Endpoint.Move, {mode: 'daily', to: 38})
-  userId = 'other'
+  for (const [key, json] of store) {
+    if (!key.startsWith('run:') || !key.endsWith(user)) continue
+    const game = JSON.parse(json)
+    Object.assign(game.run, {
+      status: 'door',
+      path: tiles.map(tile => 100 + tile),
+      seen: Object.fromEntries(
+        tiles.map(tile => [tile, {tile: 'safe', near: 0}]),
+      ),
+      hits: hits.map(tile => 100 + tile),
+    })
+    store.set(key, JSON.stringify(game))
+  }
+  await post(Endpoint.CashOut, {mode: 'daily'})
+}
+
+test('a ghost is one finished route, without hazard tiles', async () => {
+  await walkAndExtract('first', [45, 38, 31, 24], [24])
+  userId = 'second'
   const rsp = await post(Endpoint.Start, {mode: 'daily'})
-  assert.equal(((await rsp.json()) as View).ghosts.steps[38], 'cyan')
+  const {ghosts} = (await rsp.json()) as View
+  assert.deepEqual(
+    Object.keys(ghosts.steps)
+      .map(Number)
+      .sort((a, b) => a - b),
+    [31, 38, 45],
+  )
+  assert.equal(ghosts.steps[38], 'cyan')
+  assert.equal(ghosts.zones.length, 1) // the hit, as a fuzzy zone only
+  assert.ok(!JSON.stringify(ghosts).includes('"24"')) // the hazard square is not sent
+})
+
+test('a player keeps the same ghost for the whole sector', async () => {
+  await walkAndExtract('a', [45, 38])
+  await walkAndExtract('b', [45, 37])
+  userId = 'viewer'
+  const first = (await (
+    await post(Endpoint.Start, {mode: 'daily'})
+  ).json()) as View
+  for (let n = 0; n < 5; n++) {
+    const again = await fetch(`${serverURL}/${Endpoint.State}`)
+    assert.deepEqual(((await again.json()) as View).ghosts, first.ghosts)
+  }
+})
+
+test('the ghost pool keeps only the newest 25 routes', async () => {
+  for (let n = 0; n < 30; n++) await walkAndExtract(`g${n}`, [45, 38])
+  const pool = [...scores].find(([key]) => key.startsWith('ghostpool:'))
+  assert.equal(pool?.[1].size, 25)
+})
+
+test('hazard markers become danger zones; only the newest 15 markers stay', async () => {
+  await walkAndExtract('warner', [45, 38])
+  await post(Endpoint.Pin, {tile: 38, message: 0})
+  for (let n = 0; n < 16; n++) {
+    await walkAndExtract(`m${n}`, [45, 38])
+    await post(Endpoint.Pin, {tile: 38, message: 1})
+  }
+  userId = 'viewer'
+  const rsp = await post(Endpoint.Start, {mode: 'daily'})
+  const {ghosts} = (await rsp.json()) as View
+  assert.equal(ghosts.pins.length, 15)
+  assert.equal(
+    ghosts.pins.some(pin => pin.name === 'warner'),
+    false,
+  ) // pushed out
+})
+
+test('a hazard marker is sent as a zone centre', async () => {
+  await walkAndExtract('warner', [45, 38])
+  await post(Endpoint.Pin, {tile: 38, message: 0})
+  userId = 'viewer'
+  const rsp = await post(Endpoint.Start, {mode: 'daily'})
+  assert.ok(((await rsp.json()) as View).ghosts.zones.includes(38))
+})
+
+test('the first 100 extractions get +15%, the 101st does not', async () => {
+  store.set(`pioneers:${todayUtc()}`, '0')
+  for (let n = 0; n < 101; n++) await cashOutAs(`p${n}`, 1000)
+  assert.equal((await state('p0')).run?.loot, 1150)
+  assert.equal((await state('p0')).run?.pioneer, true)
+  assert.equal((await state('p99')).run?.loot, 1150)
+  assert.equal((await state('p100')).run?.loot, 1000)
+  assert.equal((await state('p100')).run?.pioneer, undefined)
+  assert.equal((await state('p100')).pioneersLeft, 0)
 })
 
 test('champion path is hidden until your own run is over', async () => {

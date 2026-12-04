@@ -5,54 +5,230 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Cyber Vault: Data Recovery</title>
     <style>
+    :root {
+      --cyan: #38bdf8;
+      --emerald: #34d399;
+      --amber: #fbbf24;
+      --ink: #07152b;
+      --font:
+        'Avenir Next', 'Century Gothic', 'Trebuchet MS', 'Segoe UI', system-ui,
+        sans-serif;
+    }
     body {
       margin: 0;
-      width: 100dvw;
-      height: 100dvh;
-      overflow: hidden;
+      min-height: 100dvh;
       display: grid;
       place-items: center;
-      background: #07152b;
+      overflow: hidden;
       color: #e6f1ff;
-      font-family: ui-monospace, Menlo, Consolas, monospace;
+      font-family: var(--font);
       text-align: center;
+      /* A faint 7×7 tactical grid under a soft emerald glow. */
+      background:
+        radial-gradient(
+          circle at 50% 28%,
+          rgba(52, 211, 153, 0.26),
+          transparent 62%
+        ),
+        linear-gradient(rgba(56, 189, 248, 0.09) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(56, 189, 248, 0.09) 1px, transparent 1px),
+        #07152b;
+      background-size:
+        100% 100%,
+        calc(100% / 7) calc(100% / 7),
+        calc(100% / 7) calc(100% / 7),
+        100% 100%;
     }
     main {
+      width: min(94vw, 460px);
       display: grid;
-      gap: 0.75rem;
+      gap: 0.55rem;
       justify-items: center;
-      padding: 1rem;
-    }
-    #top {
-      margin: 0;
-      padding: 0 0 0 1.4rem;
-      font-size: 0.8rem;
-      text-align: left;
+      padding: 0.6rem 0;
     }
     h1,
     p {
       margin: 0;
     }
+    .badge {
+      padding: 0.15rem 0.7rem;
+      border: 1px solid rgba(52, 211, 153, 0.6);
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.12);
+      color: var(--emerald);
+      font-size: 0.62rem;
+      font-weight: 800;
+      letter-spacing: 0.12em;
+    }
+    .title {
+      display: flex;
+      align-items: center;
+      gap: 0.6rem;
+    }
+    #emblem {
+      width: 2.6rem;
+      height: 2.6rem;
+      filter: drop-shadow(0 0 8px rgba(52, 211, 153, 0.6));
+    }
+    h1 {
+      font-size: 1.9rem;
+      font-weight: 800;
+      letter-spacing: 0.02em;
+    }
+    .sub {
+      color: #9db8dc;
+      font-size: 0.8rem;
+    }
+    svg {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    /* Three live stat cards. */
+    .intel {
+      width: 100%;
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.4rem;
+    }
+    .card {
+      min-width: 0;
+      padding: 0.4rem 0.3rem;
+      border: 1px solid #1d3d6b;
+      border-radius: 10px;
+      background: rgba(11, 33, 66, 0.85);
+    }
+    .card.active {
+      border-color: rgba(251, 191, 36, 0.75);
+      background: rgba(61, 48, 8, 0.8);
+      box-shadow: 0 0 12px rgba(251, 191, 36, 0.35);
+    }
+    .label {
+      color: #8aa4c8;
+      font-size: 0.52rem;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+    }
+    .value {
+      margin-top: 0.1rem;
+      font-size: 0.85rem;
+      font-weight: 800;
+      line-height: 1.1;
+    }
+    .card.active .value {
+      color: var(--amber);
+    }
+    .note {
+      margin-top: 0.1rem;
+      color: #9db8dc;
+      font-size: 0.55rem;
+      line-height: 1.15;
+    }
+    #top {
+      color: #fde68a;
+      font-size: 0.7rem;
+      font-weight: 700;
+    }
+    /* How it works, in one strip. */
+    .how {
+      display: flex;
+      justify-content: center;
+      gap: 0.5rem;
+      color: #c6d8f0;
+      font-size: 0.58rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .how span {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+    }
+    .how i {
+      width: 0.8rem;
+      height: 0.8rem;
+    }
     button {
-      padding: 0.75rem 1.5rem;
       border: 0;
-      border-radius: 6px;
-      background: #7cf7c4;
-      color: #07152b;
+      border-radius: 10px;
       font: inherit;
-      font-weight: bold;
+      font-weight: 800;
       cursor: pointer;
+    }
+    button:focus-visible {
+      outline: 3px solid var(--amber);
+    }
+    #start-btn {
+      padding: 0.7rem 2rem;
+      background: linear-gradient(#5eead4, var(--emerald));
+      color: var(--ink);
+      font-size: 1rem;
+      letter-spacing: 0.04em;
+      box-shadow:
+        0 0 22px rgba(52, 211, 153, 0.65),
+        0 4px 0 #0f9f73;
+      animation: glow 2.2s ease-in-out infinite;
+    }
+    .row {
+      display: flex;
+      gap: 0.5rem;
+    }
+    .row button {
+      padding: 0.4rem 0.9rem;
+      background: #17406f;
+      color: #e6f1ff;
+      font-size: 0.75rem;
+    }
+    @keyframes glow {
+      50% {
+        box-shadow:
+          0 0 34px rgba(52, 211, 153, 0.9),
+          0 4px 0 #0f9f73;
+      }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      #start-btn {
+        animation: none;
+      }
     }
     </style>
   </head>
   <body>
     <main>
-      <h1>🛰️ Cyber Vault</h1>
-      <p>Data Recovery: three sectors, every day.</p>
-      <p id="stats" role="status"></p>
-      <p id="contract" role="status"></p>
-      <ol id="top" aria-label="Top explorers today"></ol>
+      <p id="date" class="badge">DAILY EXPEDITION</p>
+      <div class="title">
+        <span id="emblem"></span>
+        <h1>Cyber Vault</h1>
+      </div>
+      <p class="sub">Data Recovery: three sectors, every day.</p>
+      <div class="intel" role="status">
+        <div class="card">
+          <div class="label">EXPLORERS TODAY</div>
+          <div id="players" class="value">…</div>
+          <div id="players-note" class="note"></div>
+        </div>
+        <div id="protocol-card" class="card">
+          <div class="label">ACTIVE PROTOCOL</div>
+          <div id="protocol" class="value">…</div>
+          <div id="protocol-note" class="note"></div>
+        </div>
+        <div class="card">
+          <div class="label">PIONEER BONUS</div>
+          <div id="pioneer" class="value">…</div>
+          <div id="pioneer-note" class="note">+15% PTS</div>
+        </div>
+      </div>
+      <p id="top"></p>
+      <div class="how">
+        <span><i id="how-radar"></i>Radar Clues (0–4)</span>
+        <span><i id="how-node"></i>Collect Data Nodes</span>
+        <span><i id="how-gate"></i>Extract or Risk 3×</span>
+      </div>
       <button id="start-btn" type="button">Start expedition</button>
+      <div class="row">
+        <button id="scores-btn" type="button">Leaderboard</button>
+        <button id="gear-btn" type="button">Gear Shop</button>
+      </div>
     </main>
     <script src="splash.js" type="module"></script>
   </body>
