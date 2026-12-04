@@ -2,3 +2,6 @@
 /dist/
 /public/*.js*
 /.env
+/public/scores.html
+/public/gear.html
+/public/duel.html

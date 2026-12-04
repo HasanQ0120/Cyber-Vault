@@ -872,7 +872,9 @@ el('help-open').addEventListener('click', () => {
 async function init(): Promise<void> {
   tiles[ENTRANCE]?.classList.add('here')
   // From the title card's buttons: look around, or take up a duel.
-  const peek = new URLSearchParams(location.search).get('view')
+  const peek =
+    new URLSearchParams(location.search).get('view') ??
+    location.pathname.match(/(scores|gear|duel)\.html$/)?.[1]
   const lookOnly = peek === 'scores' || peek === 'gear'
   if (peek === 'duel') mode = 'duel'
   try {

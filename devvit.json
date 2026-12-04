@@ -10,13 +10,13 @@
         "entry": "game.html"
       },
       "scores": {
-        "entry": "game.html?view=scores"
+        "entry": "scores.html"
       },
       "gear": {
-        "entry": "game.html?view=gear"
+        "entry": "gear.html"
       },
       "duel": {
-        "entry": "game.html?view=duel"
+        "entry": "duel.html"
       }
     }
   },
