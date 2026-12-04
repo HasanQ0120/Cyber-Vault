@@ -5,6 +5,7 @@ import {
   type ChampionRsp,
   CONTRACTS,
   type Contract,
+  type DuelInfo,
   GHOST_POOL,
   type Ghosts,
   HAZARD_PIN,
@@ -18,11 +19,20 @@ import {
   SIZE,
   type TrailId,
 } from '../shared/api.ts'
-import {type Floor, makeFloors, newRun, rollContract} from './game.ts'
 import {
+  duelOutcome,
+  duelWindowOpen,
+  type Floor,
+  makeFloors,
+  newRun,
+  rollContract,
+} from './game.ts'
+import {
+  awardDuel,
   daysBetween,
   endRun,
   newProfile,
+  publicProfile,
   type Stored,
   settle,
 } from './profile.ts'
@@ -45,6 +55,8 @@ type Meta = {
 
 // Leaderboard score: loot first, then the faster time.
 const TIME_SLOTS = 10_000
+const boardScore = (loot: number, seconds: number): number =>
+  loot * TIME_SLOTS + TIME_SLOTS - 1 - Math.min(seconds, TIME_SLOTS - 1)
 
 export function today(): string {
   return new Date().toISOString().slice(0, 10) // UTC
@@ -57,11 +69,19 @@ export function postDate(): string {
 }
 
 // The version in a key is bumped when the stored shape changes.
+/** The Boss Duel this post is for, if any. */
+export function duelId(): string | undefined {
+  const id = context.postData?.duelId
+  return typeof id === 'string' ? id : undefined
+}
+
 function gameKey(mode: Mode, userId: string): string {
+  if (mode === 'duel') return `duelrun:1:${duelId()}:${userId}`
   return mode === 'daily'
     ? `run:6:${postDate()}:${userId}`
     : `practice:6:${userId}`
 }
+const duelsKey = (): string => `duels:${postDate()}`
 const shardsKey = (userId: string): string => `shards:${userId}`
 const boardKey = (): string => `lb:${postDate()}`
 const metaKey = (): string => `lbmeta:${postDate()}`
@@ -76,8 +96,10 @@ const pioneerKey = (): string => `pioneers:${postDate()}`
 
 const profileExpiry = (): Date => new Date(Date.now() + PROFILE_TTL_MS)
 
-function expiry(mode: Mode): Date {
-  return new Date(Date.now() + TTL_MS[mode])
+function expiry(mode: Mode | 'daily'): Date {
+  return new Date(
+    Date.now() + TTL_MS[mode === 'practice' ? 'practice' : 'daily'],
+  )
 }
 
 /**
@@ -124,16 +146,39 @@ export async function dbGetGame(
   return json ? JSON.parse(json) : undefined
 }
 
+/** A duel's own sector seed, shared by everyone who accepts that duel. */
+async function duelFloors(id: string): Promise<Floor[]> {
+  const key = `duelvault:1:${id}`
+  if (!(await redis.get(key))) {
+    await redis.set(key, JSON.stringify(makeFloors()), {
+      nx: true,
+      expiration: expiry('daily'),
+    })
+  }
+  const floors = await redis.get(key)
+  if (!floors) throw Error('no duel vault')
+  return JSON.parse(floors)
+}
+
 export async function dbStartGame(mode: Mode, userId: string): Promise<void> {
-  const floors = mode === 'daily' ? await dailyFloors() : makeFloors()
-  // Daily: the post's date picks the contract. Practice: random.
+  const id = duelId()
+  const floors =
+    mode === 'daily'
+      ? await dailyFloors()
+      : mode === 'duel' && id
+        ? await duelFloors(id)
+        : makeFloors()
+  // Daily and duel runs play under the day's contract. Practice: random.
   const contract =
-    mode === 'daily' ? await dbDailyContract() : rollContract(Math.random, 0.5)
-  const game: Game = {floors, run: newRun(floors, Date.now(), contract)}
+    mode === 'practice'
+      ? rollContract(Math.random, 0.5)
+      : await dbDailyContract()
+  const run = newRun(floors, Date.now(), contract)
+  const game: Game = {floors, run: mode === 'duel' ? {...run, duelId: id} : run}
   await redis.set(gameKey(mode, userId), JSON.stringify(game), {
-    // A daily run is never overwritten; practice always restarts.
-    nx: mode === 'daily',
-    expiration: expiry(mode),
+    // Daily and duel runs are never overwritten; practice always restarts.
+    nx: mode !== 'practice',
+    expiration: expiry(mode === 'practice' ? 'practice' : 'daily'),
   })
 }
 
@@ -163,42 +208,65 @@ export async function dbUpdateRun(
   const json = await redis.get(key)
   const game: Game | undefined = json ? JSON.parse(json) : undefined
   const next = game && change(game)
-  if (!game || !next) {
+  const duel = mode === 'duel' ? await dbDuelInfo() : null
+  if (!game || !next || (mode === 'duel' && !duel)) {
     await tx.unwatch()
     return
   }
   const changed = stamp(game.run, next)
+  const over = changed.status === 'escaped' || changed.status === 'busted'
   const ended =
-    mode === 'daily' &&
-    (changed.status === 'escaped' || changed.status === 'busted') &&
-    game.run.status !== changed.status
-  const run =
-    ended && changed.status === 'escaped'
-      ? await withPioneerBonus(changed, userId)
-      : changed
-  const profile = ended
-    ? endRun(await readProfile(userId), run, postDate())
+    mode !== 'practice' && over && game.run.status !== changed.status
+  // Yesterday's board is final: a run that finishes after midnight still pays
+  // its shards and streak, but no longer changes standings or Pioneer slots.
+  const open = postDate() === today()
+  let run = changed
+  if (ended && mode === 'daily' && run.status === 'escaped' && open) {
+    run = await withPioneerBonus(run, userId)
+  }
+  if (ended && duel) run = {...run, duel: duelOutcome(run, duel.target)}
+  const stored = ended ? await readProfile(userId) : undefined
+  const profile = stored
+    ? mode === 'duel'
+      ? awardDuel(stored, run)
+      : endRun(stored, run, postDate())
     : undefined
+
+  const {username} = context
+  const seconds = Math.round((run.playMs ?? 0) / 1000)
+  // A duel win lifts the winner's score on today's board, never anyone's down.
+  const prior =
+    mode === 'duel' && username
+      ? await redis.zScore(boardKey(), username)
+      : undefined
+  const duelScore = boardScore(run.loot, seconds)
+  const lifts =
+    ended &&
+    open &&
+    run.duel?.kind === 'won' &&
+    !!username &&
+    (prior === undefined || duelScore > prior)
+  const priorMeta = lifts && username ? await readMeta(username) : undefined
 
   await tx.multi()
   await tx.set(key, JSON.stringify({floors: game.floors, run}), {
-    expiration: expiry(mode),
+    expiration: expiry(mode === 'practice' ? 'practice' : 'daily'),
   })
   if (profile) {
     await tx.set(shardsKey(userId), JSON.stringify(profile), {
       expiration: profileExpiry(),
     })
   }
-  const {username} = context
-  if (profile && run.status === 'escaped' && username) {
-    const seconds = Math.round((run.playMs ?? 0) / 1000)
+  if (
+    profile &&
+    mode === 'daily' &&
+    run.status === 'escaped' &&
+    username &&
+    open
+  ) {
     await tx.zAdd(boardKey(), {
       member: username,
-      score:
-        run.loot * TIME_SLOTS +
-        TIME_SLOTS -
-        1 -
-        Math.min(seconds, TIME_SLOTS - 1),
+      score: boardScore(run.loot, seconds),
     })
     const meta: Meta = {
       streak: profile.streak,
@@ -214,11 +282,25 @@ export async function dbUpdateRun(
       await tx.expire(k, DAY_TTL_S)
     }
   }
+  if (profile && lifts && username) {
+    await tx.zAdd(boardKey(), {member: username, score: duelScore})
+    const meta: Meta = {
+      streak: publicProfile(profile, today()).streak,
+      trail: profile.trail,
+      avatar: profile.avatar,
+      card: profile.card,
+      path: run.path,
+      pioneer: priorMeta?.pioneer ?? false,
+    }
+    await tx.hSet(metaKey(), {[username]: JSON.stringify(meta)})
+    for (const k of [boardKey(), metaKey()]) await tx.expire(k, DAY_TTL_S)
+  }
   const done = await tx.exec()
   if (!done?.length) return
   // The run is saved; a lost ghost must not fail it.
-  if (profile)
+  if (profile && mode === 'daily') {
     await recordGhosts(run, userId, profile.trail).catch(console.error)
+  }
   return {before: game.run, run}
 }
 
@@ -466,31 +548,45 @@ export async function dbChampion(): Promise<ChampionRsp | undefined> {
   return {name: best.member, avatar: meta.avatar, path: meta.path}
 }
 
-/** One-per-day actions. */
-export type Once = 'shared' | 'pinned'
+/** One-per-day actions (`extra` narrows one to a single duel). */
+export type Once = 'shared' | 'pinned' | 'challenge' | 'duelwon'
 
-function onceKey(kind: Once, userId: string): string {
-  return `${kind}:4:${postDate()}:${userId}`
+function onceKey(kind: Once, userId: string, extra = ''): string {
+  return `${kind}:4:${postDate()}:${extra}:${userId}`
 }
 
-export async function dbHasDone(kind: Once, userId: string): Promise<boolean> {
-  return !!(await redis.get(onceKey(kind, userId)))
+export async function dbHasDone(
+  kind: Once,
+  userId: string,
+  extra = '',
+): Promise<boolean> {
+  return !!(await redis.get(onceKey(kind, userId, extra)))
 }
 
 /** True only for the first caller. */
-export async function dbClaim(kind: Once, userId: string): Promise<boolean> {
-  const tx = await redis.watch(onceKey(kind, userId))
-  if (await dbHasDone(kind, userId)) {
+export async function dbClaim(
+  kind: Once,
+  userId: string,
+  extra = '',
+): Promise<boolean> {
+  const tx = await redis.watch(onceKey(kind, userId, extra))
+  if (await dbHasDone(kind, userId, extra)) {
     await tx.unwatch()
     return false
   }
   await tx.multi()
-  await tx.set(onceKey(kind, userId), '1', {expiration: expiry('daily')})
+  await tx.set(onceKey(kind, userId, extra), '1', {
+    expiration: expiry('daily'),
+  })
   return !!(await tx.exec())?.length
 }
 
-export async function dbRelease(kind: Once, userId: string): Promise<void> {
-  await redis.del(onceKey(kind, userId))
+export async function dbRelease(
+  kind: Once,
+  userId: string,
+  extra = '',
+): Promise<void> {
+  await redis.del(onceKey(kind, userId, extra))
 }
 
 /** Remembers that today already has a post, so only one is made automatically. */
@@ -500,4 +596,42 @@ export async function dbHasDailyPost(): Promise<boolean> {
 
 export async function dbSetDailyPost(postId: string): Promise<void> {
   await redis.set(`post:${today()}`, postId, {expiration: expiry('daily')})
+}
+
+/** Rank (1 = best) and extracted PTS on this day's board, if the player is on it. */
+export async function dbRank(
+  username: string,
+): Promise<{rank: number; loot: number} | undefined> {
+  const [own, ascending, size] = await Promise.all([
+    redis.zScore(boardKey(), username),
+    redis.zRank(boardKey(), username),
+    redis.zCard(boardKey()),
+  ])
+  if (own === undefined || ascending === undefined) return
+  return {rank: size - ascending, loot: Math.floor(own / TIME_SLOTS)}
+}
+
+/** This post's Boss Duel, with whether entries are still open. */
+export async function dbDuelInfo(): Promise<DuelInfo | null> {
+  const id = duelId()
+  const json = id ? await redis.hGet(duelsKey(), id) : undefined
+  if (!json) return null
+  const saved = JSON.parse(json) as Omit<DuelInfo, 'open'>
+  return {...saved, open: duelWindowOpen(saved.date)}
+}
+
+export async function dbCreateDuel(
+  duel: Omit<DuelInfo, 'open'>,
+): Promise<void> {
+  await redis.hSet(duelsKey(), {[duel.id]: JSON.stringify(duel)})
+  await redis.expire(duelsKey(), DAY_TTL_S)
+}
+
+export async function dbDeleteDuel(id: string): Promise<void> {
+  await redis.hDel(duelsKey(), [id])
+}
+
+/** Today's post, for the "jump to today's vault" button on closed days. */
+export async function dbTodayPost(): Promise<string | null> {
+  return (await redis.get(`post:${today()}`)) ?? null
 }

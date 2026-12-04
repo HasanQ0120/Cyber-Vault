@@ -1,6 +1,8 @@
 // Pure rules for what outlives a run: shards, gear, streak, expedition log.
 import {
   CONTRACTS,
+  CROWNS,
+  type DuelInfo,
   type Profile,
   type Run,
   SHARD_RATE,
@@ -106,12 +108,20 @@ export function useSkin(p: Stored, id: SkinId): Stored | undefined {
   return {...next, card: id as Stored['card']}
 }
 
+/** `👑 #1 Apex Explorer • ` for a top-3 place; nothing for anyone else. */
+export function crownPrefix(rank: number | undefined): string {
+  const title =
+    rank && Object.hasOwn(CROWNS, rank) ? CROWNS[rank as 1 | 2 | 3] : ''
+  return title ? `👑 #${rank} ${title} • ` : ''
+}
+
 /** Spoiler-free: outcomes in order, never directions. */
 export function expeditionLog(
   run: Run,
   name: string,
   date: string,
   streak: number,
+  rank?: number,
 ): string {
   const result =
     run.status === 'escaped'
@@ -122,5 +132,25 @@ export function expeditionLog(
   const number = daysBetween(FIRST_DAY, date) + 1
   const contract =
     run.contract === 'standard' ? '' : ` · ${CONTRACTS[run.contract].label}`
-  return `[Expedition #${number}] u/${name}${flame} — ${result} in ${seconds}s${contract}\n\n${run.log}`
+  return `${crownPrefix(rank)}[Expedition #${number}] u/${name}${flame} — ${result} in ${seconds}s${contract}\n\n${run.log}`
+}
+
+/** Duel awards go to the bank; a duel never changes the streak or the day's goal. */
+export function awardDuel(p: Stored, run: Run): Stored {
+  return {...p, shards: p.shards + (run.duel?.bonus ?? 0)}
+}
+
+/** The [DUEL WON] comment, built on the server from the player's own result. */
+export function duelLog(
+  run: Run,
+  name: string,
+  duel: DuelInfo,
+  rank?: number,
+): string {
+  const seconds = Math.round((run.playMs ?? 0) / 1000)
+  const target = duel.target.toLocaleString('en-US')
+  const score = run.loot.toLocaleString('en-US')
+  const contract =
+    run.contract === 'standard' ? '' : ` · ${CONTRACTS[run.contract].label}`
+  return `${crownPrefix(rank)}[DUEL WON] u/${name} beat u/${duel.challenger}'s ${target} PTS with ${score} PTS in ${seconds}s${contract}\n\n${run.log}`
 }

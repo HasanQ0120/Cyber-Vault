@@ -386,6 +386,34 @@ test('play time ignores long pauses', async () => {
   assert.equal(run?.playMs, 30_000) // capped, not 3,600,000
 })
 
+test('the podium: crowns for the top three, a crown on their comment, none below', async () => {
+  const comments: string[] = []
+  reddit.submitComment = (async (options: {text?: string}) => {
+    comments.push(options.text ?? '')
+  }) as unknown as typeof reddit.submitComment
+  await cashOutAs('a', 9000)
+  await cashOutAs('b', 8000)
+  await cashOutAs('c', 7000)
+  await cashOutAs('d', 6000)
+  const crown = async (user: string) => (await state(user)).crown
+  assert.deepEqual(await crown('a'), {rank: 1})
+  assert.deepEqual(await crown('b'), {rank: 2})
+  assert.deepEqual(await crown('c'), {rank: 3})
+  assert.equal(await crown('d'), null)
+  assert.equal((await state('c')).username, 'c')
+  // The crown follows the board: d overtakes everyone.
+  await cashOutAs('e', 20_000)
+  assert.deepEqual(await crown('e'), {rank: 1})
+  assert.deepEqual(await crown('a'), {rank: 2})
+  assert.equal(await crown('c'), null) // pushed to 4th
+  for (const user of ['b', 'd']) {
+    userId = user
+    assert.equal((await post(Endpoint.Share, {mode: 'daily'})).status, 200)
+  }
+  assert.match(comments[0] ?? '', /^👑 #3 Vault Raider • \[Expedition #/) // b is 3rd now
+  assert.match(comments[1] ?? '', /^\[Expedition #/) // d is 5th: no crown
+})
+
 test('404', async () => {
   assert.equal((await fetch(serverURL)).status, 404)
 })

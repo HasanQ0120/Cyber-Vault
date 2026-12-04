@@ -470,6 +470,67 @@
       background: #07152b;
       box-shadow: 0 0 0 2px var(--trail, #4cc9f0);
     }
+    /* The podium crown: one emoji, tinted three ways with CSS filters. */
+    .crown-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.2rem;
+      padding: 0 0.4rem;
+      border: 1px solid currentColor;
+      border-radius: 999px;
+      font-size: 0.6rem;
+      font-weight: 800;
+      line-height: 1.5;
+      white-space: nowrap;
+    }
+    .crown-1 {
+      color: #fbbf24;
+      background: rgba(251, 191, 36, 0.12);
+    }
+    .crown-1 .crown-emoji {
+      filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.5));
+    }
+    .crown-2 {
+      color: #cbd5e1;
+      background: rgba(203, 213, 225, 0.1);
+    }
+    .crown-2 .crown-emoji {
+      filter: grayscale(1) brightness(1.35) contrast(1.1);
+    }
+    .crown-3 {
+      color: #d97706;
+      background: rgba(217, 119, 6, 0.12);
+    }
+    .crown-3 .crown-emoji {
+      filter: sepia(0.8) hue-rotate(-25deg) saturate(1.8) brightness(0.85);
+    }
+    .slot-crown-1 {
+      filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.5));
+    }
+    .slot-crown-2 {
+      filter: grayscale(1) brightness(1.35) contrast(1.1);
+    }
+    .slot-crown-3 {
+      filter: sepia(0.8) hue-rotate(-25deg) saturate(1.8) brightness(0.85);
+    }
+    .crown-line {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 0.4rem;
+      font-size: 0.8rem;
+      font-weight: 700;
+    }
+    .crown-line[hidden] {
+      display: none;
+    }
+    .sub-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 0.15rem 0.35rem;
+      min-width: 0;
+    }
     .flame {
       overflow: hidden;
       text-overflow: ellipsis;
@@ -853,6 +914,7 @@
         <h2 id="scores-title">Top Explorers</h2>
         <ul id="scores-list"></ul>
       </section>
+      <div id="crown" class="crown-line" hidden></div>
       <p id="message" role="status">Loading…</p>
       <div id="market" role="toolbar" aria-label="Field tools"></div>
       <div id="actions"></div>
@@ -888,6 +950,10 @@
           The first 100 extractions each day earn a ⭐ Pioneer bonus: +15% PTS.
         </li>
         <li>One scored expedition a day.</li>
+        <li>
+          Top 3 extractors can challenge the subreddit to a Boss Duel (⚔️ button
+          after extracting) until 23:45 UTC. Accepting plays a fresh board.
+        </li>
       </ul>
       <form method="dialog">
         <button type="submit">Got it</button>

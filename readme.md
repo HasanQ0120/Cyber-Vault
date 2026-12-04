@@ -23,6 +23,8 @@ It is built with Devvit Web (plain TypeScript, no UI framework) and runs inside 
 - **Pioneer bonus:** the first 100 extractions each day get +15% points.
 - **Community traces:** each player sees one other explorer's route, plus fuzzy 3×3 danger zones and up to 15 preset marker tips. Exact hazard squares are never shown.
 - **Tech Shards:** extracting earns shards (10% of points plus 200 per sector) that buy purely cosmetic avatars, trail colours and leaderboard calling cards.
+- **Boss Duels:** a Top-3 extractor can challenge the subreddit once a day (until 23:45 UTC). The app opens a duel post; anyone except the challenger may accept it for one run on a fresh board, even if they already played the daily. Beating the challenger's PTS earns +500 Tech Shards, lifts the winner's score on the day's leaderboard (never lowering anyone's), and unlocks a one-click [DUEL WON] comment; reaching 70% earns a +100 courage bonus. Duels never change streaks, the day goal or Pioneer slots.
+- **Final results at midnight:** after 00:00 UTC a day's leaderboard and duels no longer change; finishing late still pays shards and streak.
 - A new post is created automatically at 00:00 UTC. Moderators can also create one from the subreddit menu.
 
 ## What the app stores
@@ -33,6 +35,7 @@ All data is in Devvit Redis, keyed by Reddit user id unless noted.
 | ---------------------------------------------------------------------------------------- | ------------------------------------------------ |
 | The day's grid, contract and counters                                                    | 7 days                                           |
 | A player's daily run (position, points, route)                                           | 7 days                                           |
+| A Boss Duel (challenger name, rank, target PTS) and each player's duel run               | 7 days                                           |
 | Practice run                                                                             | 1 hour                                           |
 | Leaderboard entries (Reddit username, points, time), route replay, markers               | 7 days                                           |
 | One recent route per sector for the "community trace" pool (user id inside, never shown) | 7 days                                           |

@@ -169,6 +169,60 @@
         0 4px 0 #0f9f73;
       animation: glow 2.2s ease-in-out infinite;
     }
+    #daily,
+    #duel {
+      width: 100%;
+      display: grid;
+      gap: 0.55rem;
+      justify-items: center;
+    }
+    #daily[hidden],
+    #duel[hidden],
+    #duel-final[hidden],
+    #duel-actions[hidden],
+    #today-btn[hidden] {
+      display: none;
+    }
+    .duelcard {
+      width: 100%;
+      box-sizing: border-box;
+      display: flex;
+      align-items: center;
+      gap: 0.7rem;
+      padding: 0.6rem 0.8rem;
+      text-align: left;
+      border-color: rgba(251, 191, 36, 0.75);
+      background: linear-gradient(90deg, #2a2308, #0b2142 70%);
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.3);
+    }
+    .duel-avatar {
+      flex: none;
+      width: 2.6rem;
+      height: 2.6rem;
+    }
+    #duel-who {
+      font-size: 1.05rem;
+    }
+    #duel-text {
+      min-height: 1em;
+    }
+    #duel-final {
+      margin: 0;
+      padding-left: 1.2rem;
+      font-size: 0.8rem;
+      text-align: left;
+    }
+    #accept-btn {
+      padding: 0.6rem 1.4rem;
+      background: linear-gradient(#5eead4, var(--emerald));
+      color: var(--ink);
+      box-shadow: 0 0 18px rgba(52, 211, 153, 0.6);
+    }
+    #today-btn {
+      padding: 0.6rem 1.4rem;
+      background: #17406f;
+      color: #e6f1ff;
+    }
     .row {
       display: flex;
       gap: 0.5rem;
@@ -201,30 +255,49 @@
         <h1>Cyber Vault</h1>
       </div>
       <p class="sub">Data Recovery: three sectors, every day.</p>
-      <div class="intel" role="status">
-        <div class="card">
-          <div class="label">EXPLORERS TODAY</div>
-          <div id="players" class="value">…</div>
-          <div id="players-note" class="note"></div>
+      <div id="daily">
+        <div class="intel" role="status">
+          <div class="card">
+            <div class="label">EXPLORERS TODAY</div>
+            <div id="players" class="value">…</div>
+            <div id="players-note" class="note"></div>
+          </div>
+          <div id="protocol-card" class="card">
+            <div class="label">ACTIVE PROTOCOL</div>
+            <div id="protocol" class="value">…</div>
+            <div id="protocol-note" class="note"></div>
+          </div>
+          <div class="card">
+            <div class="label">PIONEER BONUS</div>
+            <div id="pioneer" class="value">…</div>
+            <div id="pioneer-note" class="note">+15% PTS</div>
+          </div>
         </div>
-        <div id="protocol-card" class="card">
-          <div class="label">ACTIVE PROTOCOL</div>
-          <div id="protocol" class="value">…</div>
-          <div id="protocol-note" class="note"></div>
+        <p id="top"></p>
+        <div class="how">
+          <span><i id="how-radar"></i>Radar Clues (0–4)</span>
+          <span><i id="how-node"></i>Collect Data Nodes</span>
+          <span><i id="how-gate"></i>Extract or Risk 3×</span>
         </div>
-        <div class="card">
-          <div class="label">PIONEER BONUS</div>
-          <div id="pioneer" class="value">…</div>
-          <div id="pioneer-note" class="note">+15% PTS</div>
-        </div>
+        <button id="start-btn" type="button">Start expedition</button>
       </div>
-      <p id="top"></p>
-      <div class="how">
-        <span><i id="how-radar"></i>Radar Clues (0–4)</span>
-        <span><i id="how-node"></i>Collect Data Nodes</span>
-        <span><i id="how-gate"></i>Extract or Risk 3×</span>
+      <div id="duel" hidden>
+        <div class="card duelcard">
+          <span id="duel-avatar" class="duel-avatar"></span>
+          <div>
+            <div id="duel-rank" class="label"></div>
+            <div id="duel-who" class="value"></div>
+            <div id="duel-target" class="note"></div>
+          </div>
+        </div>
+        <p id="duel-text" class="sub" role="status"></p>
+        <ol id="duel-final" hidden></ol>
+        <div class="row" id="duel-actions">
+          <button id="accept-btn" type="button">⚔️ Accept Challenge</button>
+          <button id="pass-btn" type="button">Pass for Now</button>
+        </div>
+        <button id="today-btn" type="button" hidden>Go to today's vault</button>
       </div>
-      <button id="start-btn" type="button">Start expedition</button>
       <div class="row">
         <button id="scores-btn" type="button">Leaderboard</button>
         <button id="gear-btn" type="button">Gear Shop</button>

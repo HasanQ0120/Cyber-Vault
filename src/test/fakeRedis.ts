@@ -90,6 +90,11 @@ export function installFakeRedis(): void {
     bump(key)
     return 1
   }
+  redis.hDel = async (key, fields) => {
+    for (const field of fields) hashes.get(key)?.delete(field)
+    bump(key)
+    return fields.length
+  }
   redis.hGet = async (key, field) => hashes.get(key)?.get(field)
   redis.hGetAll = async key => Object.fromEntries(hashes.get(key) ?? [])
   redis.hLen = async key => hashes.get(key)?.size ?? 0

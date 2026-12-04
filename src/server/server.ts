@@ -3,12 +3,15 @@ import type {IncomingMessage, ServerResponse} from 'node:http'
 import {context, reddit} from '@devvit/web/server'
 import type {
   PartialJsonValue,
+  T3,
   TriggerResponse,
   UiResponse,
 } from '@devvit/web/shared'
 import {
   type BuyReq,
+  type ChallengeRsp,
   type ChampionRsp,
+  type CrownRank,
   Endpoint,
   EndpointMethod,
   type ErrorRsp,
@@ -29,7 +32,10 @@ import {
   dbChampion,
   dbClaim,
   dbCountPlayer,
+  dbCreateDuel,
   dbDailyContract,
+  dbDeleteDuel,
+  dbDuelInfo,
   dbGetGame,
   dbGetProfile,
   dbGhosts,
@@ -37,26 +43,36 @@ import {
   dbHasDone,
   dbPioneersLeft,
   dbPlayerCount,
+  dbRank,
   dbRelease,
   dbRival,
   dbSetDailyPost,
   dbStartGame,
   dbSyndicateTotal,
+  dbTodayPost,
   dbTopScores,
   dbUpdateProfile,
   dbUpdateRun,
+  duelId,
   type Game,
   postDate,
   today,
 } from './db.ts'
-import {buy, cashOut, goDeeper, move, scan} from './game.ts'
-import {expeditionLog, newProfile, publicProfile, useSkin} from './profile.ts'
+import {buy, cashOut, duelWindowOpen, goDeeper, move, scan} from './game.ts'
+import {
+  duelLog,
+  expeditionLog,
+  newProfile,
+  publicProfile,
+  useSkin,
+} from './profile.ts'
 
 type AnyRsp =
   | View
   | LeaderboardRsp
   | ChampionRsp
   | ShareRsp
+  | ChallengeRsp
   | StatsRsp
   | UiResponse
   | TriggerResponse
@@ -146,7 +162,10 @@ async function route(
         rsp = await routeSkin(await readJson<SkinReq>(reqMsg))
         break
       case Endpoint.Share:
-        rsp = await routeShare()
+        rsp = await routeShare(await readJson<Partial<ModeReq>>(reqMsg))
+        break
+      case Endpoint.Challenge:
+        rsp = await routeChallenge()
         break
       case Endpoint.Leaderboard:
         rsp = {
@@ -168,6 +187,8 @@ async function route(
           topLoot: (await dbTopScores())[0]?.loot ?? 0,
           contract: await dbDailyContract(),
           pioneersLeft: await dbPioneersLeft(),
+          duel: await dbDuelInfo(),
+          todayPost: postDate() === today() ? null : await dbTodayPost(),
         }
         break
       case Endpoint.OnDailyVault:
@@ -192,6 +213,8 @@ const BAD_MODE: ErrorRsp = {error: 'bad request', status: 400}
 const REFUSED: ErrorRsp = {error: 'not allowed', status: 409}
 
 function isMode(mode: unknown): mode is Mode {
+  // A duel run only exists on a Boss Duel post.
+  if (mode === 'duel') return duelId() !== undefined
   return mode === 'daily' || mode === 'practice'
 }
 
@@ -199,27 +222,51 @@ function isOver(run: Run | undefined): run is Run {
   return run?.status === 'escaped' || run?.status === 'busted'
 }
 
+/** Top-3 extractors may challenge the subreddit, once a day until 23:45 UTC. */
+async function challengeFor(
+  userId: string,
+  standing: {rank: number} | undefined,
+): Promise<{rank: number} | null> {
+  if (!standing || standing.rank > 3) return null
+  if (!duelWindowOpen(postDate()) || (await dbHasDone('challenge', userId))) {
+    return null
+  }
+  return {rank: standing.rank}
+}
+
 /** Everything the client draws. Never includes the floors. */
 async function view(mode: Mode): Promise<View> {
   const {userId, username} = context
   const daily = mode === 'daily'
+  const duel = mode === 'duel'
   // Independent reads go out together: this runs on every tap.
-  const [game, profile, syndicate, pioneersLeft, shared, pinned] =
+  const [game, profile, syndicate, pioneersLeft, shared, pinned, info, today_] =
     await Promise.all([
       userId ? dbGetGame(mode, userId) : undefined,
       userId ? dbGetProfile(userId) : newProfile(),
       dbSyndicateTotal(postDate()),
       dbPioneersLeft(),
-      userId ? dbHasDone('shared', userId) : false,
+      userId
+        ? duel
+          ? dbHasDone('duelwon', userId, duelId())
+          : dbHasDone('shared', userId)
+        : false,
       userId ? dbHasDone('pinned', userId) : true,
+      dbDuelInfo(),
+      postDate() === today() ? null : dbTodayPost(),
     ])
   const run = game?.run
-  const [ghosts, rival] = await Promise.all([
+  const extracted = run?.status === 'escaped' && !!username
+  const [ghosts, rival, standing] = await Promise.all([
     daily && run && userId
       ? dbGhosts(userId, run.floor)
       : {steps: {}, zones: [], pins: []},
-    daily && run?.status === 'escaped' && username ? dbRival(username) : null,
+    daily && extracted && username ? dbRival(username) : null,
+    // Where you stand on today's board, for the crown and the challenge.
+    (daily || duel) && extracted && username ? dbRank(username) : undefined,
   ])
+  const challenge =
+    daily && userId ? await challengeFor(userId, standing) : null
   return {
     loggedIn: !!userId,
     open: postDate() === today(),
@@ -231,16 +278,35 @@ async function view(mode: Mode): Promise<View> {
     pioneersLeft,
     shared,
     canPin: !!userId && daily && run?.status === 'escaped' && !pinned,
+    duel: info,
+    challenge,
+    todayPost: today_,
+    username: username ?? null,
+    crown:
+      standing && standing.rank <= 3
+        ? {rank: standing.rank as CrownRank}
+        : null,
   }
 }
 
 async function routeStart({mode}: ModeReq): Promise<View | ErrorRsp> {
-  const {userId} = context
+  const {userId, username} = context
   if (!userId) return LOGIN
   if (!isMode(mode)) return BAD_MODE
   if (mode === 'practice') {
     if (!isOver((await dbGetGame('daily', userId))?.run)) {
       return {error: 'finish today’s expedition first', status: 403}
+    }
+  } else if (mode === 'duel') {
+    const info = await dbDuelInfo()
+    if (!info) return {error: 'no duel here', status: 403}
+    // Playing your own challenge on a fresh board would re-roll your score.
+    if (info.challenger === username) {
+      return {error: 'you set this challenge', status: 403}
+    }
+    // A duel already started may be finished after the cutoff.
+    if (!info.open && !(await dbGetGame('duel', userId))) {
+      return {error: 'this duel has ended', status: 403}
     }
   } else if (postDate() !== today() && !(await dbGetGame(mode, userId))) {
     // A run already started may be resumed after the day ends.
@@ -271,10 +337,14 @@ async function routeSkin({mode, skin}: SkinReq): Promise<View | ErrorRsp> {
   return saved ? view(mode) : REFUSED
 }
 
-/** Post the expedition log as the player. The text is built here, not sent in. */
-async function routeShare(): Promise<ShareRsp | ErrorRsp> {
+/** Post the daily log, or the [DUEL WON] note, as the player. Built here, not sent in. */
+async function routeShare({
+  mode,
+}: Partial<ModeReq>): Promise<ShareRsp | ErrorRsp> {
   const {userId, username, postId} = context
   if (!userId || !username || !postId) return LOGIN
+  if (mode === 'duel' && isMode(mode))
+    return shareDuel(userId, username, postId)
   const run = (await dbGetGame('daily', userId))?.run
   if (!isOver(run)) {
     return {error: 'finish today’s expedition first', status: 409}
@@ -286,7 +356,13 @@ async function routeShare(): Promise<ShareRsp | ErrorRsp> {
     const {streak} = publicProfile(await dbGetProfile(userId), today())
     await reddit.submitComment({
       id: postId,
-      text: expeditionLog(run, username, postDate(), streak),
+      text: expeditionLog(
+        run,
+        username,
+        postDate(),
+        streak,
+        (await dbRank(username))?.rank,
+      ),
       runAs: 'USER',
     })
   } catch (err) {
@@ -294,6 +370,76 @@ async function routeShare(): Promise<ShareRsp | ErrorRsp> {
     throw err
   }
   return {shared: true}
+}
+
+async function shareDuel(
+  userId: string,
+  username: string,
+  postId: T3,
+): Promise<ShareRsp | ErrorRsp> {
+  const [info, game, id] = [
+    await dbDuelInfo(),
+    await dbGetGame('duel', userId),
+    duelId(),
+  ]
+  if (!info || !id || game?.run.duel?.kind !== 'won') {
+    return {error: 'only duel winners can post this', status: 409}
+  }
+  if (!(await dbClaim('duelwon', userId, id))) {
+    return {error: 'already posted for this duel', status: 409}
+  }
+  try {
+    await reddit.submitComment({
+      id: postId,
+      text: duelLog(game.run, username, info, (await dbRank(username))?.rank),
+      runAs: 'USER',
+    })
+  } catch (err) {
+    await dbRelease('duelwon', userId, id)
+    throw err
+  }
+  return {shared: true}
+}
+
+/** A Top-3 extractor opens a Boss Duel post: one per player per UTC day. */
+async function routeChallenge(): Promise<ChallengeRsp | ErrorRsp> {
+  const {userId, username} = context
+  if (!userId || !username) return LOGIN
+  if (!duelWindowOpen(postDate())) {
+    return {error: 'challenges are closed for today', status: 403}
+  }
+  const run = (await dbGetGame('daily', userId))?.run
+  if (run?.status !== 'escaped') {
+    return {error: 'extract today’s data first', status: 409}
+  }
+  const standing = await dbRank(username)
+  if (!standing || standing.rank > 3) {
+    return {error: 'only the top 3 can challenge', status: 403}
+  }
+  if (!(await dbClaim('challenge', userId))) {
+    return {error: 'already challenged today', status: 409}
+  }
+  const id = `${postDate()}:${username}`
+  try {
+    await dbCreateDuel({
+      id,
+      date: postDate(),
+      challenger: username,
+      rank: standing.rank,
+      target: standing.loot,
+      avatar: (await dbGetProfile(userId)).avatar,
+    })
+    const target = standing.loot.toLocaleString('en-US')
+    const post = await reddit.submitCustomPost({
+      title: `[BOSS DUEL] #${standing.rank} u/${username} holds ${target} PTS — Step up to claim the crown!`,
+      postData: {date: postDate(), duelId: id},
+    })
+    return {post: post.id}
+  } catch (err) {
+    await dbDeleteDuel(id)
+    await dbRelease('challenge', userId)
+    throw err
+  }
 }
 
 /** An escaped player marks one tile they walked on, for later players. */

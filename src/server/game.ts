@@ -1,6 +1,11 @@
 // Pure game rules. No Reddit or Redis imports so they test directly.
 import {
   type Contract,
+  DUEL_CLOSE_PCT,
+  DUEL_COURAGE_SHARDS,
+  DUEL_CUTOFF_MINUTE,
+  DUEL_WIN_SHARDS,
+  type DuelOutcome,
   ENTRANCE,
   FLOORS,
   ITEMS,
@@ -350,4 +355,21 @@ export function rollContract(
 ): Contract {
   if (random() < standardShare) return 'standard'
   return MODIFIERS[Math.floor(random() * MODIFIERS.length)] as Contract
+}
+
+/** Is this duel day still taking entries? Closed from 23:45 UTC and at midnight. */
+export function duelWindowOpen(date: string, now = new Date()): boolean {
+  const minute = now.getUTCHours() * 60 + now.getUTCMinutes()
+  return date === now.toISOString().slice(0, 10) && minute < DUEL_CUTOFF_MINUTE
+}
+
+/** A duel run against the challenger's PTS: won, a close call, or short. */
+export function duelOutcome(run: Run, target: number): DuelOutcome {
+  const score = run.status === 'escaped' ? run.loot : 0
+  const pct = target > 0 ? Math.floor((score / target) * 100) : 0
+  if (score > target) return {kind: 'won', pct, bonus: DUEL_WIN_SHARDS}
+  if (score >= target * DUEL_CLOSE_PCT) {
+    return {kind: 'close', pct, bonus: DUEL_COURAGE_SHARDS}
+  }
+  return {kind: 'low', pct, bonus: 0}
 }

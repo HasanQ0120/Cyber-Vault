@@ -1,6 +1,11 @@
+import {navigateToPost} from '@devvit/web/client'
+import type {T3} from '@devvit/web/shared'
 import {
+  type ChallengeRsp,
   type ChampionRsp,
   CONTRACTS,
+  CROWNS,
+  type CrownRank,
   ENTRANCE,
   Endpoint,
   FLOORS,
@@ -107,8 +112,13 @@ async function send(
 
 async function resync(): Promise<void> {
   try {
-    view = await api<View>(Endpoint.State)
-    mode = 'daily'
+    if (mode === 'duel') {
+      // Starting a duel again just returns the run you already have.
+      view = await api<View>(Endpoint.Start, {mode})
+    } else {
+      view = await api<View>(Endpoint.State)
+      mode = 'daily'
+    }
     scanning = false
     pinning = false
     animation++
@@ -177,6 +187,17 @@ function showBoard(show: boolean): void {
   scores.hidden = show
 }
 
+/** 👑 + title for a top-3 place; the colour comes from the CSS class. */
+function crownPill(rank: CrownRank): HTMLElement {
+  const pill = document.createElement('span')
+  pill.className = `crown-pill crown-${rank}`
+  const emoji = document.createElement('span')
+  emoji.className = 'crown-emoji'
+  emoji.textContent = '👑'
+  pill.append(emoji, `#${rank} ${CROWNS[rank]}`)
+  return pill
+}
+
 /** One ranked row: medal or pill, avatar, name on the left; PTS and time right. */
 function scoreCard(
   rank: number,
@@ -210,12 +231,16 @@ function scoreCard(
     score.streak > 0 && `🔥 ${score.streak}-day streak`,
     score.pioneer && '⭐ Pioneer',
   ].filter(Boolean)
+  const sub = document.createElement('span')
+  sub.className = 'sub-line'
+  if (rank <= 3) sub.append(crownPill(rank as CrownRank))
   if (bits.length) {
     const flame = document.createElement('span')
     flame.className = 'flame'
     flame.textContent = bits.join(' · ')
-    names.append(flame)
+    sub.append(flame)
   }
+  if (sub.childElementCount) names.append(sub)
   const who = document.createElement('span')
   who.className = 'who'
   who.append(badge, avatar, names)
@@ -253,7 +278,15 @@ function scoreCard(
 function openSlot(rank: number): HTMLElement {
   const card = document.createElement('li')
   card.className = 'card open'
-  card.textContent = `#${rank} Open Slot — Claim the podium`
+  const place = ['', '1st', '2nd', '3rd'][rank]
+  if (!place) {
+    card.textContent = `#${rank} Open Explorer Slot`
+    return card
+  }
+  const emoji = document.createElement('span')
+  emoji.className = `slot-crown-${rank}`
+  emoji.textContent = '👑'
+  card.append(emoji, ` #${rank} Open Slot — Claim ${place} on the podium`)
   return card
 }
 
@@ -325,16 +358,35 @@ async function replayChampion(): Promise<void> {
 async function share(btn: HTMLButtonElement): Promise<void> {
   btn.disabled = true
   try {
-    await api<ShareRsp>(Endpoint.Share, {})
+    await api<ShareRsp>(Endpoint.Share, {mode})
     btn.textContent = 'Posted ✓'
     if (view) view.shared = true
   } catch (err) {
     // Already posted (say, in another tab): show it as done, not as a failure.
-    if (err instanceof Error && err.message === 'already posted today') {
+    if (
+      err instanceof Error &&
+      (err.message === 'already posted today' ||
+        err.message === 'already posted for this duel')
+    ) {
       btn.textContent = 'Posted ✓'
       if (view) view.shared = true
       return
     }
+    btn.disabled = false
+    showError(err)
+  }
+}
+
+/** Open a Boss Duel post and go there. */
+async function challenge(btn: HTMLButtonElement): Promise<void> {
+  btn.disabled = true
+  try {
+    const {post} = await api<ChallengeRsp>(Endpoint.Challenge, {})
+    btn.textContent = 'Challenge posted ✓'
+    if (view) view.challenge = null
+    message.textContent = 'Your challenge is live. Taking you there…'
+    navigateToPost(post as T3)
+  } catch (err) {
     btn.disabled = false
     showError(err)
   }
@@ -469,8 +521,14 @@ function renderHud(run: Run): void {
   banner.textContent = `${contract.label}: ${contract.note}`
   const flame = profile.streak ? `${ico(icons.streak)}${profile.streak} ` : ''
   const shield = profile.streakShield ? '(streak shield) ' : ''
-  el('mode').innerHTML =
-    flame + shield + (mode === 'practice' ? 'Practice' : '')
+  const duel = view.duel
+  const modeLabel =
+    mode === 'practice'
+      ? 'Practice'
+      : mode === 'duel' && duel
+        ? `⚔️ Beat ${duel.target.toLocaleString('en-US')}`
+        : ''
+  el('mode').innerHTML = flame + shield + modeLabel
   const bar = el<HTMLProgressElement>('syndicate')
   bar.max = SYNDICATE_TARGET
   bar.value = syndicate
@@ -628,6 +686,20 @@ function revealPath(run: Run): void {
   }, BUST_REVEAL_MS)
 }
 
+/** What a finished duel run earned, in plain words. */
+function duelNote(run: Run): string {
+  const outcome = run.duel
+  const who = view?.duel?.challenger ?? 'the challenger'
+  if (!outcome) return ''
+  if (outcome.kind === 'won') {
+    return `DUEL WON! You beat u/${who}'s record. +${outcome.bonus} ⚡ Giant-Slayer!`
+  }
+  if (outcome.kind === 'close') {
+    return `Respect, Explorer — you hit ${outcome.pct}% of u/${who}'s target! Most players wouldn't even step into the arena. +${outcome.bonus} ⚡ Courage Bonus!`
+  }
+  return 'Strong effort against a Top-3 record — refine your radar reads and take another shot tomorrow!'
+}
+
 function prompt(run: Run): string {
   const here = run.seen[run.pos]
   if (run.status === 'door') {
@@ -635,13 +707,13 @@ function prompt(run: Run): string {
   }
   if (run.status === 'escaped') {
     const bonus = run.pioneer ? ' ⭐ Pioneer +15%!' : ''
-    return `DATA EXTRACTED from Sector ${run.floor}: ${points(run.loot)}!${bonus} ${view?.rival ?? ''}`
+    return `DATA EXTRACTED from Sector ${run.floor}: ${points(run.loot)}!${bonus} ${view?.rival ?? ''} ${duelNote(run)}`.trim()
   }
   if (run.status === 'busted') {
     const steps = run.bust?.distance === 1 ? 'step' : 'steps'
     const why = run.bust?.reason === 'energy' ? 'out of energy' : 'hazard hit'
     return run.bust
-      ? `SIGNAL LOST (${why}), ${run.bust.distance} ${steps} from the portal (+${points(2000 * run.floor)}). Unextracted data lost: ${points(run.bust.dropped)}.`
+      ? `SIGNAL LOST (${why}), ${run.bust.distance} ${steps} from the portal (+${points(2000 * run.floor)}). Unextracted data lost: ${points(run.bust.dropped)}. ${duelNote(run)}`.trim()
       : 'SIGNAL LOST.'
   }
   if (scanning) return 'SCAN MODE: Tap an amber tile to check safely'
@@ -690,6 +762,17 @@ function renderButtons(run: Run): void {
         ),
       )
     }
+  } else if (mode === 'duel') {
+    // A duel has no practice run or marker: a winner may post, anyone may look.
+    if (run.duel?.kind === 'won') {
+      const won = button(
+        view?.shared ? 'Posted ✓' : '💬 Post [DUEL WON]',
+        () => void share(won),
+      )
+      won.disabled = !!view?.shared
+      actions.append(won)
+    }
+    actions.append(ghostButton('🏆 Leaderboard', () => void toggleScores()))
   } else {
     if (mode === 'daily' && view?.canPin) {
       if (pinning) {
@@ -709,12 +792,26 @@ function renderButtons(run: Run): void {
       )
       post.disabled = !!view?.shared
       actions.append(post)
+      // Top 3 only, once a day, until 23:45 UTC: the server decides.
+      if (view?.challenge) {
+        const duel = button('⚔️ Challenge Subreddit', () => void challenge(duel))
+        actions.append(duel)
+      }
     }
     actions.append(
       button('Practice run', () => start('practice')),
       ghostButton('🏆 Leaderboard', () => void toggleScores()),
     )
   }
+}
+
+/** The result card names you with your crown while you hold a top-3 place. */
+function renderCrown(run: Run): void {
+  const line = el('crown')
+  const held = view?.crown
+  line.hidden = !(held && run.status === 'escaped')
+  if (!held || run.status !== 'escaped') return
+  line.replaceChildren(crownPill(held.rank), `u/${view?.username ?? ''}`)
 }
 
 function render(before: Run | undefined): void {
@@ -730,6 +827,7 @@ function render(before: Run | undefined): void {
   message.textContent = pinning
     ? 'Pick a message, then tap a tile you walked on.'
     : prompt(run)
+  renderCrown(run)
   renderPins()
   renderButtons(run)
   panel.dataset.status = run.status
@@ -773,22 +871,30 @@ el('help-open').addEventListener('click', () => {
 
 async function init(): Promise<void> {
   tiles[ENTRANCE]?.classList.add('here')
-  // From the title card's buttons: look around, but do not start a run.
+  // From the title card's buttons: look around, or take up a duel.
   const peek = new URLSearchParams(location.search).get('view')
   const lookOnly = peek === 'scores' || peek === 'gear'
+  if (peek === 'duel') mode = 'duel'
   try {
     view = await api<View>(Endpoint.State)
     if (!view.loggedIn) {
       message.textContent = 'Log in to Reddit to play.'
+    } else if (mode === 'duel') {
+      // Accepting: the server grants the one duel run, or returns the one you have.
+      start('duel')
     } else if (view.run) {
       render(undefined)
     } else if (lookOnly || !view.open) {
       message.textContent = view.open
         ? 'Today’s leaderboard. Start when you are ready.'
-        : 'This expedition is closed. Play today’s post!'
+        : 'This expedition is closed. Final results are in.'
+      const today = view.todayPost
       actions.replaceChildren(
         ...(view.open
           ? [button('Start expedition', () => start('daily'))]
+          : []),
+        ...(today
+          ? [button('Go to today’s vault', () => navigateToPost(today as T3))]
           : []),
         ghostButton('🏆 Leaderboard', () => void toggleScores()),
       )

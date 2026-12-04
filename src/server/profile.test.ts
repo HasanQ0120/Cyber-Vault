@@ -3,6 +3,8 @@ import {test} from 'node:test'
 import {type Run, SKINS, type SkinId} from '../shared/api.ts'
 import {makeFloors, newRun} from './game.ts'
 import {
+  crownPrefix,
+  duelLog,
   endRun,
   expeditionLog,
   newProfile,
@@ -85,4 +87,39 @@ test('calling cards are bought and worn like other gear', () => {
   assert.equal(useSkin(start, 'nonsense' as SkinId), undefined)
   // Wearing another kind does not change the card.
   assert.equal(useSkin(start, 'cyan')?.card, 'grid')
+})
+
+test('crown prefix: a title for ranks 1 to 3 only', () => {
+  assert.equal(crownPrefix(1), '👑 #1 Apex Explorer • ')
+  assert.equal(crownPrefix(2), '👑 #2 Elite Runner • ')
+  assert.equal(crownPrefix(3), '👑 #3 Vault Raider • ')
+  for (const rank of [4, 10, 0, -1, 1.5, undefined]) {
+    assert.equal(crownPrefix(rank), '')
+  }
+})
+
+test('the shared comments open with the crown, the rest is unchanged', () => {
+  const plain = expeditionLog({...escaped, log: '⬛'}, 'hasan', day(2), 3)
+  assert.equal(
+    expeditionLog({...escaped, log: '⬛'}, 'hasan', day(2), 3, 1),
+    `👑 #1 Apex Explorer • ${plain}`,
+  )
+  assert.equal(
+    expeditionLog({...escaped, log: '⬛'}, 'hasan', day(2), 3, 7),
+    plain,
+  )
+  const duel = {
+    id: 'd',
+    date: day(2),
+    challenger: 'zed',
+    rank: 1,
+    target: 10_000,
+    avatar: 'rookie' as const,
+    open: true,
+  }
+  assert.match(
+    duelLog(escaped, 'hasan', duel, 2),
+    /^👑 #2 Elite Runner • \[DUEL WON\] u\/hasan beat/,
+  )
+  assert.match(duelLog(escaped, 'hasan', duel), /^\[DUEL WON\] u\/hasan beat/)
 })
