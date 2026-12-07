@@ -324,6 +324,11 @@ async function replayChampion(): Promise<void> {
       tile.removeAttribute('aria-label')
     }
     market.replaceChildren()
+    // Your own result (red text, crown, hazard hint) is not part of their replay; Back redraws it.
+    delete panel.dataset.status
+    message.className = ''
+    el('crown').hidden = true
+    el('pins').replaceChildren()
     actions.replaceChildren(
       button('Back', () => {
         animation++
@@ -340,7 +345,7 @@ async function replayChampion(): Promise<void> {
           tile.className = ''
           tile.textContent = ''
         }
-        message.textContent = `u/${name}’s run: Sector ${floor}`
+        message.textContent = `u/${name}’s run: Sector ${floor} (first half only)`
       }
       for (const tile of tiles) tile.classList.remove('here')
       const tile = tiles[spot % 100]
