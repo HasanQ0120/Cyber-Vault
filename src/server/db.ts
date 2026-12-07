@@ -546,7 +546,12 @@ export async function dbChampion(): Promise<ChampionRsp | undefined> {
   const [best] = await ranked(0, 0)
   const meta = best && (await readMeta(best.member))
   if (!best || !meta) return
-  return {name: best.member, avatar: meta.avatar, path: meta.path}
+  // The replay shows the first half of each sector, so it cannot be copied to a portal.
+  const path = [1, 2, 3].flatMap(floor => {
+    const walk = meta.path.filter(spot => Math.floor(spot / 100) === floor)
+    return walk.slice(0, Math.ceil(walk.length / 2))
+  })
+  return {name: best.member, avatar: meta.avatar, path}
 }
 
 /** One-per-day actions (`extra` narrows one to a single duel). */

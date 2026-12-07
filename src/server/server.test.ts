@@ -4,6 +4,7 @@ import type {AddressInfo, Server} from 'node:net'
 import {after, before, beforeEach, test} from 'node:test'
 import {type Context, reddit, runWithContext} from '@devvit/web/server'
 import {
+  type ChampionRsp,
   Endpoint,
   type LeaderboardRsp,
   type StatsRsp,
@@ -213,6 +214,12 @@ test('a ghost is the first half of one finished route, without hazard tiles', as
   assert.equal(ghosts.steps[38], 'cyan')
   assert.equal(ghosts.zones.length, 1) // the hit, as a fuzzy zone only
   assert.ok(!JSON.stringify(ghosts).includes('"24"')) // the hazard square is not sent
+})
+
+test('the champion replay shows only the first half of the route', async () => {
+  await walkAndExtract('best', [45, 38, 31, 24])
+  const rsp = await fetch(`${serverURL}/${Endpoint.Champion}`)
+  assert.deepEqual(((await rsp.json()) as ChampionRsp).path, [145, 138])
 })
 
 test('a player keeps the same ghost for the whole sector', async () => {
