@@ -199,7 +199,7 @@ async function walkAndExtract(
   await post(Endpoint.CashOut, {mode: 'daily'})
 }
 
-test('a ghost is one finished route, without hazard tiles', async () => {
+test('a ghost is the first half of one finished route, without hazard tiles', async () => {
   await walkAndExtract('first', [45, 38, 31, 24], [24])
   userId = 'second'
   const rsp = await post(Endpoint.Start, {mode: 'daily'})
@@ -208,7 +208,7 @@ test('a ghost is one finished route, without hazard tiles', async () => {
     Object.keys(ghosts.steps)
       .map(Number)
       .sort((a, b) => a - b),
-    [31, 38, 45],
+    [38, 45], // 31 is in the second half of the walk
   )
   assert.equal(ghosts.steps[38], 'cyan')
   assert.equal(ghosts.zones.length, 1) // the hit, as a fuzzy zone only

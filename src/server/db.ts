@@ -439,7 +439,8 @@ async function pickGhost(
     const record = JSON.parse(chosen.member) as PoolRecord
     const pick: Pick = {
       trail: record.trail,
-      tiles: record.tiles,
+      // Only the first half: a hint, never a route to the portal to copy.
+      tiles: record.tiles.slice(0, Math.ceil(record.tiles.length / 2)),
       zones: record.hits.slice(-2).map(fuzzyCentre), // the 1-2 most recent
     }
     // NX: parallel requests keep the first choice.
