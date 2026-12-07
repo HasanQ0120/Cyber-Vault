@@ -706,6 +706,9 @@ function prompt(run: Run): string {
     return `Portal reached! +8 energy. Unextracted: ${points(run.loot)}.`
   }
   if (run.status === 'escaped') {
+    if (mode === 'practice') {
+      return `PRACTICE EXTRACTED: ${points(run.loot)} (not scored)`
+    }
     const bonus = run.pioneer ? ' ⭐ Pioneer +15%!' : ''
     return `DATA EXTRACTED from Sector ${run.floor}: ${points(run.loot)}!${bonus} ${view?.rival ?? ''} ${duelNote(run)}`.trim()
   }
